@@ -4,7 +4,7 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyf
 /**
  * Arista con el rótulo en un punto elegido del trazo (`data.t`, de 0 a 1), no en el
  * punto medio. En el TAM del libro, el coeficiente de CO→IA caía en mitad del camino,
- * justo encima de la carga de up2 (0,35 sobre 0,92): las flechas estructurales llevan
+ * justo encima de la carga de up2 (0.35 sobre 0.92): las flechas estructurales llevan
  * ahora el rótulo cerca de su origen, donde no hay cargas que tapar.
  */
 export function AristaRotulada({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, markerStart, style, label, data }: EdgeProps) {

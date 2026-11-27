@@ -2,7 +2,7 @@
 
 El servidor entrega cada figura como un SVG ya dibujado (sin librerías de gráficos): la pantalla lo muestra tal cual y
 la exportación a HTML lo lleva incrustado. Los cálculos son los del capítulo 2 del libro: cuartiles, rango
-intercuartílico y vallas a 1,5 veces el rango para marcar los valores atípicos.
+intercuartílico y vallas a 1.5 veces el rango para marcar los valores atípicos.
 """
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ MI, MD, MS, MB = 62, 18, 16, 48          # márgenes: izquierdo, derecho, superi
 def _n(x: float) -> str:
     """Número de un eje: sin ceros de más y con coma decimal, como el resto de la salida."""
     if abs(x) >= 1e6 or (0 < abs(x) < 1e-3):
-        return f"{x:.2e}".replace(".", ",")
-    return f"{x:.3f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
+        return f"{x:.2e}"
+    return f"{x:.3f}".rstrip("0").rstrip(".") or "0"
 
 
 def _marcas(lo: float, hi: float, n: int = 6) -> list[float]:
@@ -155,7 +155,7 @@ def figura(titulo: str, svg: str, notas: list[str] | None = None) -> BloqueFigur
 
 TIPOS = ("histograma", "caja", "qq")
 NOTA_CAJA = ("La caja va del primer al tercer cuartil y la línea gruesa es la mediana. Los bigotes llegan al último valor dentro de "
-             "1,5 veces el rango intercuartílico; los círculos son valores atípicos.")
+             "1.5 veces el rango intercuartílico; los círculos son valores atípicos.")
 
 
 def graficos(ds: Dataset, variables: list[str], tipos: list[str] | None = None, factor: str | None = None) -> Salida:
@@ -189,11 +189,11 @@ def graficos(ds: Dataset, variables: list[str], tipos: list[str] | None = None, 
             bloques.append(tabla(f"Cuartiles y valores atípicos · {nombre}",
                                  ["Grupo" if factor else "Variable", "N", "Q1", "Mediana", "Q3", "Rango intercuartílico",
                                   "Valla inferior", "Valla superior", "Atípicos", "Valores atípicos"], filas,
-                                 notas=["Vallas: Q1 − 1,5 × RIC y Q3 + 1,5 × RIC. Un valor fuera de ellas es atípico; revíselo antes de decidir si se queda."]))
+                                 notas=["Vallas: Q1 − 1.5 × RIC y Q3 + 1.5 × RIC. Un valor fuera de ellas es atípico; revíselo antes de decidir si se queda."]))
         if "qq" in tipos:
             notas = ["Si los puntos siguen la recta, la variable se parece a la normal; una curva en forma de S o de arco indica colas pesadas o asimetría."]
             if 3 <= len(s) <= 5000:
                 w, p = stats.shapiro(s)
-                notas.append(f"Shapiro-Wilk: W = {w:.3f}, Sig. = {'<0,001' if p < 0.001 else f'{p:.3f}'.replace('.', ',')}.")
+                notas.append(f"Shapiro-Wilk: W = {w:.3f}, Sig. = {'<0.001' if p < 0.001 else f'{p:.3f}'}.")
             bloques.append(figura(f"Gráfico Q-Q normal · {nombre}", svg_qq(s, nombre), notas))
     return Salida(titulo="Gráficos", procedimiento="graficos", bloques=bloques)

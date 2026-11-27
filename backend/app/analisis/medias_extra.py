@@ -15,7 +15,7 @@ from ..almacen import Dataset
 from ..formato import etiqueta, etiqueta_valor, p_valor, tabla, texto
 from ..modelos import Salida
 
-NOTA_D = "d de Cohen: alrededor de 0,2 es un efecto pequeño; 0,5, mediano; 0,8 o más, grande. La g de Hedges corrige el sesgo en muestras pequeñas."
+NOTA_D = "d de Cohen: alrededor de 0.2 es un efecto pequeño; 0,5, mediano; 0.8 o más, grande. La g de Hedges corrige el sesgo en muestras pequeñas."
 
 
 def magnitud(d: float) -> str:
@@ -75,7 +75,7 @@ def proporcion_una_muestra(ds: Dataset, variable: str, valor_exito, proporcion_p
     bloques = [
         tabla("Proporción observada", ["Variable", "Categoría de interés", "Casos", "N válido", "Proporción", "Porcentaje"],
               [[etiqueta(ds, variable), etiqueta_valor(ds, variable, exito), x, n, p, 100 * p]]),
-        tabla(f"Contraste (proporción de prueba = {p0:g})".replace(".", ","),
+        tabla(f"Contraste (proporción de prueba = {p0:g})",
               ["Prueba", "Estadístico", "Sig. (bilateral)"],
               [["Z (aproximación normal)", z, p_valor(pz)], ["Binomial exacta", None, p_valor(exacta)]],
               notas=["La aproximación normal vale cuando n·p₀ y n·(1 − p₀) son al menos 5"
@@ -142,9 +142,9 @@ def anova_dos_factores(ds: Dataset, dependiente: str, factor_a: str, factor_b: s
         filas.append([nombre, sc, gl, sc / gl, f, p_valor(p), sc / (sc + sce)])
     total = float(((sub["y"] - sub["y"].mean()) ** 2).sum())
     filas += [["Error", sce, gle, mse, None, None, None], ["Total corregido", total, len(sub) - 1, None, None, None, None]]
-    coma = lambda x: f"{x:.3f}".replace(".", ",")  # noqa: E731
+    coma = lambda x: f"{x:.3f}"  # noqa: E731
     notas = [f"Variable dependiente: {etiqueta(ds, dependiente)}. N = {len(sub)}. R cuadrado = {coma(modelo.rsquared)} (corregida = {coma(modelo.rsquared_adj)}).",
-             "Sumas de cuadrados tipo III (las de SPSS). Eta cuadrado parcial = SC del efecto / (SC del efecto + SC del error): 0,01 pequeño, 0,06 mediano, 0,14 grande."]
+             "Sumas de cuadrados tipo III (las de SPSS). Eta cuadrado parcial = SC del efecto / (SC del efecto + SC del error): 0.01 pequeño, 0.06 mediano, 0.14 grande."]
     equilibrado = celdas["count"].nunique() == 1 and len(celdas) == na * nb
     if not equilibrado:
         notas.append("El diseño no es equilibrado (las combinaciones no tienen el mismo número de casos): por eso las sumas de los efectos no dan el total.")
@@ -171,7 +171,7 @@ def anova_dos_factores(ds: Dataset, dependiente: str, factor_a: str, factor_b: s
         gla = float(aov.loc["C(a, Sum)", "df"])
         er = (glb * (scb / glb) + (gla + gla * glb) * mse) / ((glb + gla + gla * glb) * mse) if equilibrado and mse > 0 else None
         if er is not None:
-            bloques.append(texto(f"Eficiencia relativa del bloqueo = {er:.2f}".replace(".", ",") + (
+            bloques.append(texto(f"Eficiencia relativa del bloqueo = {er:.2f}" + (
                 ": bloquear redujo el error; un diseño sin bloques habría necesitado más repeticiones para la misma precisión." if er > 1
                 else ": bloquear no mejoró la precisión con estos datos."), "parrafo"))
     for clave, factor in (("a", factor_a), ("b", factor_b)):
@@ -213,7 +213,7 @@ def diagnostico_residuos(modelo, X) -> list:
     bloques = []
     if filas:
         bloques.append(tabla("Diagnóstico de los residuos", ["Prueba", "Estadístico", "gl", "Sig."], filas,
-                             notas=["Con Sig. mayor que 0,05 no se rechaza el supuesto: residuos normales (Shapiro-Wilk) y varianza constante (Breusch-Pagan).",
+                             notas=["Con Sig. mayor que 0.05 no se rechaza el supuesto: residuos normales (Shapiro-Wilk) y varianza constante (Breusch-Pagan).",
                                     "Durbin-Watson (en el resumen del modelo) cerca de 2 indica residuos sin autocorrelación."]))
     if len(res) >= 3:
         bloques.append(figura("Gráfico Q-Q normal de los residuos", svg_qq(res, "los residuos", "Residuo"),

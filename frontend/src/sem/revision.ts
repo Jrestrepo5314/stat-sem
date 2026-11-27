@@ -153,7 +153,7 @@ export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico |
     if (conPerdidos.length) {
       const peor = conPerdidos[0], pct = (100 * d(peor).perdidos) / Math.max(1, diag.n)
       puntos.push({ nivel: pct > 20 ? 'error' : 'aviso', titulo: 'Hay respuestas en blanco',
-        detalle: `${conPerdidos.length} de las ${usadas.length} variables del modelo tienen casos sin respuesta; la que más, ${peor} (${d(peor).perdidos} casos, ${pct.toFixed(1).replace('.', ',')} %).`,
+        detalle: `${conPerdidos.length} de las ${usadas.length} variables del modelo tienen casos sin respuesta; la que más, ${peor} (${d(peor).perdidos} casos, ${pct.toFixed(1)} %).`,
         como: pct > 20 ? 'Más del 20 % en blanco es demasiado: quite esa pregunta o complete los datos.' : 'El programa descarta los casos incompletos. Si prefiere aprovecharlos todos, elija abajo el estimador «ML con información completa (FIML)».' })
     } else if (usadas.length) {
       puntos.push({ nivel: 'ok', titulo: 'No hay respuestas en blanco', detalle: `Las ${usadas.length} variables del modelo están completas.`, como: '' })
@@ -171,7 +171,7 @@ export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico |
   if (m.latentes.length && nCasos > 0) {
     const { parametros } = gradosDeLibertad(m)
     const razon = nCasos / Math.max(1, parametros)
-    const cifra = `${nCasos} casos para ${parametros} parámetros (${razon.toFixed(1).replace('.', ',')} casos por parámetro)`
+    const cifra = `${nCasos} casos para ${parametros} parámetros (${razon.toFixed(1)} casos por parámetro)`
     if (nCasos < 100 || razon < 5) {
       puntos.push({ nivel: 'aviso', titulo: 'La muestra es pequeña para este modelo', detalle: `${cifra}. Las reglas habituales piden al menos 200 casos y 10 por parámetro; por debajo de 5 los resultados son inestables.`, como: 'Simplifique el modelo (menos conceptos o menos relaciones) o reúna más casos. Si lo estima así, léalo con cautela.' })
     } else if (nCasos < 200 || razon < 10) {

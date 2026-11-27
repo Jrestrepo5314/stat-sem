@@ -56,11 +56,11 @@ def medicion(est: pd.DataFrame, latentes: set[str], df: pd.DataFrame) -> dict[st
 def _juicio(alfa: float, cr: float, ave: float, k: int) -> str:
     partes = []
     if not math.isnan(cr):
-        partes.append("confiabilidad adecuada" if cr >= 0.7 else "confiabilidad baja (CR < 0,70)")
+        partes.append("confiabilidad adecuada" if cr >= 0.7 else "confiabilidad baja (CR < 0.70)")
     elif not math.isnan(alfa):
-        partes.append("confiabilidad adecuada" if alfa >= 0.7 else "confiabilidad baja (alfa < 0,70)")
+        partes.append("confiabilidad adecuada" if alfa >= 0.7 else "confiabilidad baja (alfa < 0.70)")
     if not math.isnan(ave):
-        partes.append("validez convergente adecuada" if ave >= 0.5 else "validez convergente débil (AVE < 0,50)")
+        partes.append("validez convergente adecuada" if ave >= 0.5 else "validez convergente débil (AVE < 0.50)")
     if k < 3:
         partes.append("menos de tres ítems")
     return "; ".join(partes).capitalize() if partes else ""
@@ -100,11 +100,11 @@ def bloques_medicion(modelo, est: pd.DataFrame, latentes: set[str], df: pd.DataF
               _juicio(m["alfa"], m["cr"], m["ave"], len(m["items"]))] for lat, m in med.items()]
     bloques = [tabla("Confiabilidad y validez convergente", ["Constructo", "Ítems", "Alfa de Cronbach", "Confiabilidad compuesta (CR)",
                                                               "Varianza media extraída (AVE)", "Raíz de la AVE", "Lectura"], filas,
-                     notas=["Referencias habituales: alfa y CR ≥ 0,70; AVE ≥ 0,50; cargas estandarizadas ≥ 0,70 (aceptables desde 0,50).",
+                     notas=["Referencias habituales: alfa y CR ≥ 0.70; AVE ≥ 0.50; cargas estandarizadas ≥ 0.70 (aceptables desde 0.50).",
                             "El alfa se calcula con los datos; la CR y la AVE, con las cargas estandarizadas del modelo estimado."])]
     debiles = [(lat, i, c) for lat, m in med.items() for i, c in zip(m["items"], m["cargas"]) if not math.isnan(c) and abs(c) < 0.5]
     if debiles:
-        bloques.append(texto("Cargas estandarizadas por debajo de 0,50: " + "; ".join(f"{i} en {lat} ({c:.2f})".replace(".", ",") for lat, i, c in debiles)
+        bloques.append(texto("Cargas estandarizadas por debajo de 0.50: " + "; ".join(f"{i} en {lat} ({c:.2f})" for lat, i, c in debiles)
                              + ". Un ítem así casi no mide su constructo: revise su redacción o considere retirarlo.", "aviso"))
     nombres = list(med)
     if len(nombres) >= 2:
@@ -149,7 +149,7 @@ def bloques_estructura(modelo, est: pd.DataFrame) -> list:
             filas.append([dep, r2, "Débil" if r2 < 0.33 else "Moderado" if r2 < 0.67 else "Sustancial"])
     if filas:
         bloques.append(tabla("R cuadrado de las variables explicadas", ["Variable", "R cuadrado", "Lectura"], filas,
-                             notas=["Proporción de la varianza que explican sus predictores. Orientación habitual: 0,19 débil, 0,33 moderado, 0,67 sustancial."]))
+                             notas=["Proporción de la varianza que explican sus predictores. Orientación habitual: 0.19 débil, 0.33 moderado, 0.67 sustancial."]))
     # efectos indirectos x → m → y (un mediador) con el error típico de Sobel
     coef = {(f["rval"], f["lval"]): (_f(f["Estimate"]), _f(f.get("Std. Err")), _f(f.get("Est. Std"))) for _, f in reg.iterrows()}
     indirectos = []

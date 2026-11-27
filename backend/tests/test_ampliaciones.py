@@ -168,7 +168,7 @@ def test_bloques_una_observacion_por_celda_y_tukey_con_el_error_del_modelo(clien
     f14 = tk[("1", "4")]
     assert abs(f14["Diferencia de medias (I-J)"] - (medias[1] - medias[4])) < 0.001
     q = abs(medias[1] - medias[4]) / math.sqrt(m.mse_resid / 5)
-    assert abs(float(str(f14["Sig."]).replace("<0,001", "0.0005")) - min(float(stats.studentized_range.sf(q, 4, 12)), 0.0005 if stats.studentized_range.sf(q, 4, 12) < 0.001 else 1)) < 0.001
+    assert abs(float(str(f14["Sig."]).replace("<0.001", "0.0005")) - min(float(stats.studentized_range.sf(q, 4, 12)), 0.0005 if stats.studentized_range.sf(q, 4, 12) < 0.001 else 1)) < 0.001
     assert not any(t.get("titulo", "").startswith("Comparaciones múltiples (Tukey HSD) · region") for t in s["bloques"])   # del bloque no se comparan niveles
     assert any(b["tipo"] == "texto" and "Eficiencia relativa" in b["texto"] for b in s["bloques"])
 
@@ -215,7 +215,7 @@ def test_graficos_svg_y_tabla_de_atipicos(cliente, gar03, datos_gar03):
     explorar = _analizar(cliente, gar03, "explorar", variables=["ventas"])
     est = {f[0]: f[1] for f in explorar["bloques"][0]["filas"]}
     assert abs(est["Coeficiente de variación (%)"] - 100 * x.std() / x.mean()) < 0.01
-    assert est["Valores atípicos (fuera de 1,5 × RIC)"] == fuera
+    assert est["Valores atípicos (fuera de 1.5 × RIC)"] == fuera
 
 
 # ---------------------------------------------------------------- regresión

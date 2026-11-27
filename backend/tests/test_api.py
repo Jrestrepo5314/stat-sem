@@ -145,7 +145,7 @@ def test_anova_recupera_efecto_de_area(cliente, ds_id, sav_demo):
     t = bloque(s, "ANOVA")
     inter = fila(t, "Inter-grupos")
     assert inter[4] == pytest.approx(f_scipy.statistic, abs=1e-2)
-    assert inter[5] == "<0,001"  # el área 3 gana 250 USD por construcción
+    assert inter[5] == "<0.001"  # el área 3 gana 250 USD por construcción
     tukey = bloque(s, "Comparaciones múltiples")
     assert len(tukey["filas"]) == 3
 

@@ -103,7 +103,7 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
                  ["RMSEA", st["RMSEA"]], ["SRMR", _srmr(modelo)],
                  ["AIC", st["AIC"]], ["BIC", st["BIC"]], ["Log-verosimilitud", st["LogLik"]]]
         notas = [f"Estimador: {estimador}. N = {n}.",
-                 "Referencias habituales: CFI y TLI ≥ 0,90 (mejor ≥ 0,95); RMSEA ≤ 0,08 (mejor ≤ 0,06); SRMR ≤ 0,08."]
+                 "Referencias habituales: CFI y TLI ≥ 0.90 (mejor ≥ 0.95); RMSEA ≤ 0.08 (mejor ≤ 0.06); SRMR ≤ 0.08."]
         bloques.append(tabla("Índices de ajuste global", ["Índice", "Valor"], filas, notas=notas))
     except Exception as e:
         bloques.append(texto(f"No se pudieron calcular los índices de ajuste: {e}", "aviso"))

@@ -130,5 +130,5 @@ def wilcoxon(ds: Dataset, pares: list[list[str]]) -> Salida:
         tabla("Estadísticos de contraste", ["Par", "Diferencia", "W (suma menor de rangos)", "Z", "Sig. asintótica (bilateral)",
                                              "Correlación biserial de rangos", "Magnitud"], prueba,
               notas=["Z con corrección por empates y sin corrección de continuidad, como SPSS.",
-                     "Correlación biserial de rangos = (suma de rangos positivos − negativos) / suma total: 0,1 pequeño, 0,3 mediano, 0,5 grande."]),
+                     "Correlación biserial de rangos = (suma de rangos positivos − negativos) / suma total: 0.1 pequeño, 0.3 mediano, 0.5 grande."]),
     ])

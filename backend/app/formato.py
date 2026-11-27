@@ -27,7 +27,7 @@ def r(x: Any, dec: int = 3) -> Any:
 def p_valor(p: float) -> Any:
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return None
-    return "<0,001" if p < 0.001 else round(float(p), 3)
+    return "<0.001" if p < 0.001 else round(float(p), 3)
 
 
 def tabla(titulo: str, columnas: list[str], filas: list[list[Any]], notas: list[str] | None = None,

@@ -5,7 +5,7 @@ const fmtCache = new Map<number, Intl.NumberFormat>()
 export function numero(x: number, decimales = 3): string {
   let f = fmtCache.get(decimales)
   if (!f) {
-    f = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: decimales })
+    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: decimales })
     fmtCache.set(decimales, f)
   }
   return f.format(x)

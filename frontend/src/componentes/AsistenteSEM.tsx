@@ -273,7 +273,7 @@ Respuestas: ${valores}` : ''}`}>
           <div className="guia-orden">
             <b>El orden recomendado</b>
             <ol>
-              <li><b>Primero la medición.</b> Comprueba que las preguntas miden bien cada concepto (cargas de 0,60 o más), sin las flechas entre conceptos.</li>
+              <li><b>Primero la medición.</b> Comprueba que las preguntas miden bien cada concepto (cargas de 0.60 o más), sin las flechas entre conceptos.</li>
               <li><b>Después el modelo completo.</b> Con la medición en orden, se ponen a prueba las hipótesis.</li>
             </ol>
           </div>

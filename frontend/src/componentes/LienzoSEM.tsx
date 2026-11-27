@@ -311,7 +311,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
                     <tr><td><code>~~</code></td><td>«covaría con»: <code>fu1 ~~ fu2</code></td></tr>
                   </tbody>
                 </table>
-                <div className="tenue">Los constructos van a la izquierda de <code>=~</code>; la primera carga de cada uno se fija en 1 para identificar el modelo. Lee el ajuste con CFI y TLI ≥ 0,90 y RMSEA y SRMR ≤ 0,08.</div>
+                <div className="tenue">Los constructos van a la izquierda de <code>=~</code>; la primera carga de cada uno se fija en 1 para identificar el modelo. Lee el ajuste con CFI y TLI ≥ 0.90 y RMSEA y SRMR ≤ 0.08.</div>
               </details>
             </div>
             <div className="titulo-lista">Sintaxis (editable; el lienzo se actualiza al escribir)</div>

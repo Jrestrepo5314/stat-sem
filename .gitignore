@@ -7,3 +7,6 @@ frontend/dist/
 frontend/test/capturas/
 .venv/
 *.log
+
+# capturas de las pruebas de interfaz contra producción
+frontend/test/capturas_prod/
