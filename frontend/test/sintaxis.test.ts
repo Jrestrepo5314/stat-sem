@@ -147,3 +147,17 @@ describe('compatibles', () => {
     expect(compatibles(estimado, conCov)).toBe(false)
   })
 })
+
+describe('proponerMedicion con códigos de cuestionario', () => {
+  it('no agrupa los códigos largos tipo FAEDPYME en un concepto sin sentido', () => {
+    expect(proponerMedicion(['P00101', 'P00102', 'P003', 'P004', 'P00901']).latentes).toEqual([])
+  })
+  it('sigue agrupando los ítems numerados con una o dos cifras', () => {
+    expect(proponerMedicion(['x1', 'x2', 'x3', 'inn_10', 'inn_11']).latentes).toEqual(['X', 'INN'])
+  })
+  it('reconoce las subpreguntas de un mismo código (P013_SQ001…)', () => {
+    const m = proponerMedicion(['P003', 'P004', 'P013_SQ001', 'P013_SQ002', 'P013_SQ003', 'P00901'])
+    expect(m.latentes).toEqual(['P013_SQ'])
+    expect(m.cargas.length).toBe(3)
+  })
+})

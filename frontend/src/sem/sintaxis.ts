@@ -103,13 +103,20 @@ export function nombreLatenteLibre(m: ModeloSEM, base = 'F'): string {
  * convierte en un constructo latente, nombrado con el prefijo en mayúsculas
  * como hace el libro (FU =~ fu1 + fu2 + fu3). Lo que no encaje en el patrón
  * (id, sexo, salario) se deja fuera: el estudiante lo añade si lo necesita.
+ *
+ * El número del ítem tiene una o dos cifras. Los códigos de cuestionario largos (P00101, P003,
+ * P00901 de las encuestas FAEDPYME) numeran preguntas distintas, no ítems de un constructo:
+ * agruparlos daría un concepto «P» sin sentido, así que no se proponen.
  */
 export function proponerMedicion(nombres: string[]): ModeloSEM {
   const grupos = new Map<string, string[]>()
   for (const n of nombres) {
-    const m = /^([A-Za-z][A-Za-z_]*?)[_.]?(\d+)$/.exec(n)
+    const m = /^([A-Za-z].*?[A-Za-z_.]|[A-Za-z])(\d+)$/.exec(n)
     if (!m) continue
-    const prefijo = m[1]
+    // una o dos cifras (cli1, inn_10); tres solo en subpreguntas de un código (P013_SQ001)
+    if (m[2].length > (/\d/.test(m[1]) ? 3 : 2)) continue
+    const prefijo = m[1].replace(/[_.]$/, '')
+    if (!NOMBRE.test(prefijo)) continue
     if (!grupos.has(prefijo)) grupos.set(prefijo, [])
     grupos.get(prefijo)!.push(n)
   }
@@ -160,4 +167,17 @@ export function compatibles(estimado: ModeloSEM, lienzo: ModeloSEM): boolean {
   const cov = new Set(estimado.covarianzas.map((p) => [...p].sort().join('<>')))
   const declaradas = lienzo.covarianzas.every((p) => cov.has([...p].sort().join('<>')))
   return declaradas && iguales({ ...estimado, covarianzas: [] }, { ...lienzo, covarianzas: [] })
+}
+
+/** Cambia el nombre de un constructo en todo el modelo. No valida: quien llama comprueba el nombre. */
+export function renombrarLatente(m: ModeloSEM, id: string, nuevo: string): ModeloSEM {
+  const r = (x: string) => (x === id ? nuevo : x)
+  const par = ([a, b]: [string, string]): [string, string] => [r(a), r(b)]
+  return { latentes: m.latentes.map(r), observadas: [...m.observadas], cargas: m.cargas.map(par), regresiones: m.regresiones.map(par), covarianzas: m.covarianzas.map(par) }
+}
+
+/** Quita del modelo las observadas que ya no participan en ninguna relación. */
+export function sinHuerfanas(m: ModeloSEM): ModeloSEM {
+  const enUso = new Set([...m.cargas.map(([, i]) => i), ...m.regresiones.flat(), ...m.covarianzas.flat()])
+  return { ...m, observadas: m.observadas.filter((o) => enUso.has(o)) }
 }

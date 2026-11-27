@@ -10,6 +10,7 @@ import semopy
 from ..almacen import Dataset
 from ..formato import p_valor, r, tabla, texto
 from ..modelos import BloqueGrafo, Salida
+from .sem_calidad import bloques_estructura, bloques_medicion
 
 ESTIMADORES = {"ML": "MLW", "ULS": "ULS", "GLS": "GLS", "DWLS": "DWLS", "FIML": "FIML"}
 OPERADORES = {"=~": "Modelo de medición (cargas)", "~": "Modelo estructural (regresiones)", "~~": "Varianzas y covarianzas"}
@@ -106,6 +107,13 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         bloques.append(tabla("Índices de ajuste global", ["Índice", "Valor"], filas, notas=notas))
     except Exception as e:
         bloques.append(texto(f"No se pudieron calcular los índices de ajuste: {e}", "aviso"))
+
+    for armar, que in ((lambda: bloques_medicion(modelo, est, latentes, df), "la confiabilidad y la validez"),
+                       (lambda: bloques_estructura(modelo, est), "el R cuadrado y los efectos indirectos")):
+        try:
+            bloques.extend(armar())
+        except Exception as e:  # noqa: BLE001 - un cálculo adicional no debe tumbar la salida principal
+            bloques.append(texto(f"No se pudo calcular {que}: {e}", "aviso"))
 
     bloques.append(_grafo(modelo, est, latentes, estandarizado))
     return Salida(titulo="Modelo de ecuaciones estructurales", procedimiento="sem", bloques=bloques)

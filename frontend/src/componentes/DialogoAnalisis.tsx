@@ -56,7 +56,9 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
     } else if (c.tipo === 'variable') {
       setValores({ ...valores, [c.clave]: candidatas[0] })
     } else if (c.tipo === 'pares') {
-      if (!parA) setParA(candidatas[0])
+      // dos variables marcadas a la vez forman el par de un solo paso; una sola, se va llenando Variable 1 y Variable 2
+      if (!parA && !parB && candidatas.length >= 2) setValores({ ...valores, [c.clave]: [...(valores[c.clave] as string[][]), [candidatas[0], candidatas[1]]] })
+      else if (!parA) setParA(candidatas[0])
       else if (!parB) setParB(candidatas[0])
       candidatas = candidatas.slice(1)
     }
@@ -105,6 +107,14 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
     <div className="modal-fondo" onClick={onCerrar}>
       <div className="modal dialogo-analisis" onClick={(e) => e.stopPropagation()}>
         <h3>{proc.titulo}</h3>
+        {proc.guia && (
+          <div className="guia-analisis">
+            <p><b>Para qué sirve.</b> {proc.guia.para}</p>
+            <p><b>Qué poner.</b> {proc.guia.como}</p>
+            {proc.guia.ejemplo && <p><b>Ejemplo.</b> {proc.guia.ejemplo}</p>}
+            {proc.guia.lectura && <p><b>Cómo leerlo.</b> {proc.guia.lectura}</p>}
+          </div>
+        )}
         <div className="dialogo-cuerpo">
           <div className="lista-disponibles">
             <div className="titulo-lista">Variables</div>
@@ -125,7 +135,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
           <div className="campos-destino">
             {proc.campos.map((c) => (
               <div key={c.clave} className="campo">
-                <div className="titulo-lista">{c.etiqueta}{c.requerido ? ' *' : ''}</div>
+                {c.tipo !== 'check' && <div className="titulo-lista">{c.etiqueta}{c.requerido ? ' *' : ''}</div>}
                 {(c.tipo === 'variables' || c.tipo === 'variable') && (
                   <div className="destino">
                     <button className="flecha" onClick={() => pasar(c)} title="Pasar">→</button>
@@ -136,6 +146,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
                     </ul>
                   </div>
                 )}
+                {c.tipo === 'pares' && <div className="tenue">Marque las dos variables con Ctrl+clic y pulse la flecha. También puede pasarlas una por una y pulsar «Añadir par».</div>}
                 {c.tipo === 'pares' && (
                   <div className="destino pares">
                     <button className="flecha" onClick={() => pasar(c)} title="Pasar">→</button>

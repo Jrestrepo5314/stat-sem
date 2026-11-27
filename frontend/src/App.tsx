@@ -5,6 +5,7 @@ import { MENUS_ANALIZAR, PROCEDIMIENTOS } from './procedimientos'
 import type { ResumenDataset, Salida, Variable } from './tipos'
 import DialogoAnalisis from './componentes/DialogoAnalisis'
 import LienzoSEM from './componentes/LienzoSEM'
+import ModalCita from './componentes/ModalCita'
 import type { Posiciones } from './sem/disposicion'
 import type { BloqueGrafo } from './tipos'
 import Resultados from './componentes/Resultados'
@@ -24,6 +25,7 @@ export default function App() {
   const [salidas, setSalidas] = useState<Salida[]>([])
   const [dialogo, setDialogo] = useState<string | null>(null)
   const [lienzoSEM, setLienzoSEM] = useState(false)
+  const [verCita, setVerCita] = useState(false)
   const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones }>({ sintaxis: '', posiciones: {} })
   const [ultimoGrafo, setUltimoGrafo] = useState<BloqueGrafo | null>(null)
   const onCambioSEM = useCallback((sintaxis: string, posiciones: Posiciones) => setModeloSEM({ sintaxis, posiciones }), [])
@@ -168,6 +170,7 @@ export default function App() {
           {menu('Archivo', <>
             {item('Abrir datos… (.sav, .csv, .xlsx)', () => inputArchivo.current?.click())}
             {item('Abrir la encuesta de ejemplo', () => abrirEjemplo('encuesta_demo', false))}
+            {item('Abrir la base del taller GAR-03', () => abrirEjemplo('gar03', false))}
             {item('Nuevo conjunto de datos', nuevo)}
             {item('Guardar como .sav', () => descargar('sav'), !hayDatos)}
             {item('Exportar a CSV', () => descargar('csv'), !hayDatos)}
@@ -187,10 +190,11 @@ export default function App() {
             ))}
           </>)}
           {menu('SEM', <>
-            {item('Lienzo y sintaxis del modelo…', () => setLienzoSEM(true), !hayDatos)}
+            {item('Construir un modelo (asistente paso a paso)…', () => setLienzoSEM(true), !hayDatos)}
             {item('Ejemplo guiado: clima → compromiso → desempeño', () => abrirEjemplo('encuesta_demo', true))}
           </>)}
         </nav>
+        <button className="boton-cita" onClick={() => setVerCita(true)} title="La referencia para su trabajo de grado o su artículo">Cómo citar</button>
         <div className="selector-datasets">
           <select value={activo?.id ?? ''} onChange={(e) => e.target.value && abrirDataset(e.target.value)}>
             <option value="">— conjuntos abiertos —</option>
@@ -235,7 +239,9 @@ export default function App() {
               <div className="fila-ejemplos">
                 <button onClick={() => abrirEjemplo('encuesta_demo', false)} title="400 empleados: clima, compromiso y desempeño con tres ítems cada uno, más sexo, área, antigüedad y salario">Abrir la encuesta de ejemplo</button>
                 <button onClick={() => abrirEjemplo('encuesta_demo', true)} title="Abre la encuesta con su modelo ya escrito en el lienzo: solo queda pulsar Estimar">Ver un SEM de ejemplo, listo para estimar</button>
+                <button onClick={() => abrirEjemplo('gar03', false)} title="120 mipymes: sector, tamaño, ventas en línea, ventas, madurez digital, satisfacción y crédito">Abrir la base del taller GAR-03</button>
               </div>
+              <p className="o-bien">¿Va a usar la aplicación en su trabajo? <button className="enlace" onClick={() => setVerCita(true)}>Vea cómo citarla</button></p>
             </div>
           )}
         </section>
@@ -243,12 +249,13 @@ export default function App() {
         <Resultados salidas={salidas} onLimpiar={() => setSalidas([])} />
       </main>
 
+      {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
       {dialogo && activo && (
         <DialogoAnalisis clave={dialogo} variables={variables} onCerrar={() => setDialogo(null)}
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}
       {lienzoSEM && activo && (
-        <LienzoSEM variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones}
+        <LienzoSEM datasetId={activo.id} nCasos={activo.n_filas} variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones}
           estimaciones={ultimoGrafo} onCambio={onCambioSEM}
           onCerrar={() => setLienzoSEM(false)} onEjecutar={(p) => ejecutar('sem', p)} />
       )}

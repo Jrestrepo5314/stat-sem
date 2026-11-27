@@ -11,6 +11,11 @@ from statsmodels.stats.multicomp import pairwise_tukeyhsd
 from ..almacen import Dataset
 from ..formato import etiqueta, etiqueta_valor, p_valor, tabla, texto
 from ..modelos import Salida
+from .medias_extra import NOTA_D, d_independientes, d_una_muestra, hedges, magnitud
+
+
+NOTA_LEVENE = ("Centrado en la media es el Levene clásico (el de SPSS por defecto). Centrado en la mediana (Brown-Forsythe) "
+               "es más robusto cuando la variable es asimétrica, y es el que calcula R (car::leveneTest).")
 
 
 def _num(df: pd.DataFrame, v: str) -> pd.Series:
@@ -19,13 +24,15 @@ def _num(df: pd.DataFrame, v: str) -> pd.Series:
 
 def t_una_muestra(ds: Dataset, variables: list[str], valor_prueba: float = 0.0) -> Salida:
     df = ds.perdidos_como_nan(variables)
-    desc, prueba = [], []
+    desc, prueba, efecto = [], [], []
     for v in variables:
         s = _num(df, v).dropna()
         n = len(s)
         if n < 2:
             prueba.append([etiqueta(ds, v)] + [None] * 6)
             continue
+        d = d_una_muestra(s, valor_prueba)
+        efecto.append([etiqueta(ds, v), d, hedges(d, n - 1), magnitud(d)])
         se = s.std(ddof=1) / math.sqrt(n)
         t, p = stats.ttest_1samp(s, valor_prueba)
         dif = s.mean() - valor_prueba
@@ -37,16 +44,17 @@ def t_una_muestra(ds: Dataset, variables: list[str], valor_prueba: float = 0.0) 
         tabla(f"Prueba para una muestra (valor de prueba = {valor_prueba})",
               ["Variable", "t", "gl", "Sig. (bilateral)", "Diferencia de medias", "IC 95 % inferior", "IC 95 % superior"],
               prueba),
+        *([tabla("Tamaño del efecto", ["Variable", "d de Cohen", "g de Hedges", "Magnitud"], efecto, notas=[NOTA_D])] if efecto else []),
     ])
 
 
-def t_independientes(ds: Dataset, variables: list[str], grupo: str, grupo1, grupo2) -> Salida:
+def t_independientes(ds: Dataset, variables: list[str], grupo: str, grupo1, grupo2, levene_mediana: bool = False) -> Salida:
     df = ds.perdidos_como_nan(variables + [grupo])
     g = df[grupo]
     # los grupos llegan como texto desde la interfaz; se comparan con el tipo de la columna
     if pd.api.types.is_numeric_dtype(g):
         grupo1, grupo2 = float(grupo1), float(grupo2)
-    desc, prueba = [], []
+    desc, prueba, levene, efecto = [], [], [], []
     for v in variables:
         a = _num(df, v)[g == grupo1].dropna()
         b = _num(df, v)[g == grupo2].dropna()
@@ -56,7 +64,14 @@ def t_independientes(ds: Dataset, variables: list[str], grupo: str, grupo1, grup
         if len(a) < 2 or len(b) < 2:
             prueba.append([etiqueta(ds, v), "—"] + [None] * 8)
             continue
+        d = d_independientes(a, b)
+        efecto.append([etiqueta(ds, v), d, hedges(d, len(a) + len(b) - 2), magnitud(d)])
         lev_f, lev_p = stats.levene(a, b, center="mean")
+        if levene_mediana:
+            bf_f, bf_p = stats.levene(a, b, center="median")
+            gl2 = len(a) + len(b) - 2
+            levene.append([etiqueta(ds, v), "Media (Levene)", lev_f, 1, gl2, p_valor(lev_p)])
+            levene.append([etiqueta(ds, v), "Mediana (Brown-Forsythe)", bf_f, 1, gl2, p_valor(bf_p)])
         for supuesto, equal in (("Se han asumido varianzas iguales", True),
                                 ("No se han asumido varianzas iguales", False)):
             t, p = stats.ttest_ind(a, b, equal_var=equal)
@@ -77,13 +92,17 @@ def t_independientes(ds: Dataset, variables: list[str], grupo: str, grupo1, grup
         tabla("Prueba de muestras independientes",
               ["Variable", "Supuesto", "Levene F", "Levene Sig.", "t", "gl", "Sig. (bilateral)",
                "Diferencia de medias", "Error típ. de la diferencia", "IC 95 % de la diferencia"], prueba),
+        *([tabla("Tamaño del efecto", ["Variable", "d de Cohen", "g de Hedges", "Magnitud"], efecto,
+                 notas=[NOTA_D, "Se calcula con la desviación típica combinada de los dos grupos; el signo es el de grupo 1 − grupo 2."])] if efecto else []),
+        *([tabla("Prueba de homogeneidad de varianzas", ["Variable", "Centrado en", "Estadístico de Levene", "gl1", "gl2", "Sig."], levene,
+                 notas=[NOTA_LEVENE])] if levene_mediana else []),
     ])
 
 
 def t_pareadas(ds: Dataset, pares: list[list[str]]) -> Salida:
     cols = sorted({c for par in pares for c in par})
     df = ds.perdidos_como_nan(cols)
-    desc, corr, prueba = [], [], []
+    desc, corr, prueba, efecto = [], [], [], []
     for i, (a_n, b_n) in enumerate(pares, 1):
         sub = df[[a_n, b_n]].apply(pd.to_numeric, errors="coerce").dropna()
         a, b = sub[a_n], sub[b_n]
@@ -97,6 +116,8 @@ def t_pareadas(ds: Dataset, pares: list[list[str]]) -> Salida:
         r, pr = stats.pearsonr(a, b)
         corr.append([f"Par {i}", f"{a_n} & {b_n}", n, r, p_valor(pr)])
         d = a - b
+        dz = d_una_muestra(d, 0.0)
+        efecto.append([f"Par {i}", f"{a_n} - {b_n}", dz, hedges(dz, n - 1), magnitud(dz)])
         se = d.std(ddof=1) / math.sqrt(n)
         t, p = stats.ttest_rel(a, b)
         tc = stats.t.ppf(0.975, n - 1)
@@ -108,10 +129,12 @@ def t_pareadas(ds: Dataset, pares: list[list[str]]) -> Salida:
         tabla("Prueba de muestras relacionadas",
               ["Par", "Diferencia", "Media", "Desv. típica", "Error típ. de la media", "IC 95 % de la diferencia",
                "t", "gl", "Sig. (bilateral)"], prueba),
+        *([tabla("Tamaño del efecto", ["Par", "Diferencia", "d de Cohen", "g de Hedges", "Magnitud"], efecto,
+                 notas=[NOTA_D, "En muestras relacionadas, d = media de las diferencias / desviación típica de las diferencias."])] if efecto else []),
     ])
 
 
-def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc: bool = True) -> Salida:
+def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc: bool = True, levene_mediana: bool = False) -> Salida:
     df = ds.perdidos_como_nan(dependientes + [factor])
     bloques = []
     for v in dependientes:
@@ -134,9 +157,17 @@ def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc:
                              ["Grupo", "N", "Media", "Desv. típica", "Error típ.", "IC 95 % inferior",
                               "IC 95 % superior", "Mínimo", "Máximo"], desc))
         lev_f, lev_p = stats.levene(*grupos.values(), center="mean")
-        bloques.append(tabla(f"Prueba de homogeneidad de varianzas · {etiqueta(ds, v)}",
-                             ["Estadístico de Levene", "gl1", "gl2", "Sig."],
-                             [[lev_f, len(grupos) - 1, len(y) - len(grupos), p_valor(lev_p)]]))
+        if levene_mediana:
+            bf_f, bf_p = stats.levene(*grupos.values(), center="median")
+            bloques.append(tabla(f"Prueba de homogeneidad de varianzas · {etiqueta(ds, v)}",
+                                 ["Centrado en", "Estadístico de Levene", "gl1", "gl2", "Sig."],
+                                 [["Media (Levene)", lev_f, len(grupos) - 1, len(y) - len(grupos), p_valor(lev_p)],
+                                  ["Mediana (Brown-Forsythe)", bf_f, len(grupos) - 1, len(y) - len(grupos), p_valor(bf_p)]],
+                                 notas=[NOTA_LEVENE]))
+        else:
+            bloques.append(tabla(f"Prueba de homogeneidad de varianzas · {etiqueta(ds, v)}",
+                                 ["Estadístico de Levene", "gl1", "gl2", "Sig."],
+                                 [[lev_f, len(grupos) - 1, len(y) - len(grupos), p_valor(lev_p)]]))
         gm = y.mean()
         ss_entre = sum(len(s) * (s.mean() - gm) ** 2 for s in grupos.values())
         ss_dentro = sum(((s - s.mean()) ** 2).sum() for s in grupos.values())

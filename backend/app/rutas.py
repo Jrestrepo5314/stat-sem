@@ -13,6 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from .almacen import almacen
+from . import diccionario as dic
 from .analisis import PROCEDIMIENTOS
 from .io_datos import a_json_seguro, escribir_csv, escribir_sav, leer_archivo
 from .modelos import EdicionCelda, PaginaFilas, ResumenDataset, Salida, Variable
@@ -123,6 +124,13 @@ EJEMPLOS = {
                   "compromiso ~ clima\n"
                   "desempeno ~ compromiso",
     },
+    "gar03": {
+        "archivo": "GAR03_datos_practica.sav",
+        "titulo": "Taller GAR-03: 120 mipymes",
+        "descripcion": "120 empresas: sector, tamaño, ventas en línea, años, empleados, ventas, madurez digital, "
+                       "satisfacción de los clientes y acceso a crédito. Base de práctica del taller de análisis de datos.",
+        "modelo": "",
+    },
 }
 
 
@@ -155,6 +163,90 @@ def nuevo(nombre: str = "Sin título", filas: int = 0, cliente: str = Cliente):
 def detalle(id: str, cliente: str = Cliente) -> dict[str, Any]:
     ds = _ds(id, cliente)
     return {"resumen": ds.resumen(), "variables": ds.variables}
+
+
+@router.get("/datasets/{id}/diagnostico")
+def diagnostico(id: str, cliente: str = Cliente) -> dict[str, Any]:
+    """Lo que el asistente del SEM revisa antes de estimar: por cada variable numérica, cuántos
+    casos válidos y perdidos tiene, cuántos valores distintos y su desviación típica. Así el
+    estudiante se entera de un ítem constante o lleno de vacíos antes de que falle el estimador."""
+    ds = _ds(id, cliente)
+    numericas = [v.nombre for v in ds.variables if v.tipo == "numerica" and v.nombre in ds.df.columns]
+    df = ds.perdidos_como_nan(numericas) if numericas else ds.df[[]]
+    out: dict[str, Any] = {}
+    for nombre in numericas:
+        s = pd.to_numeric(df[nombre], errors="coerce")
+        validos = int(s.notna().sum())
+        de = float(s.std()) if validos > 1 else None
+        out[nombre] = {
+            "validos": validos,
+            "perdidos": int(len(s) - validos),
+            "distintos": int(s.nunique(dropna=True)),
+            "minimo": float(s.min()) if validos else None,
+            "maximo": float(s.max()) if validos else None,
+            "desviacion": de if de is not None and de == de else None,
+        }
+    return {"n": int(len(ds.df)), "variables": out}
+
+
+@router.get("/datasets/{id}/diccionario")
+def descargar_diccionario(id: str, cliente: str = Cliente, cliente_q: str | None = Query(default=None, alias="cliente")):
+    """La plantilla de Excel del diccionario de datos, con las variables ya escritas."""
+    ds = _ds(id, cliente_q or cliente)       # la descarga no puede mandar cabeceras: el cliente va en la URL
+    base = Path(ds.nombre).stem or "datos"
+    return Response(dic.plantilla(ds.variables),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="diccionario_{dic.nombre_archivo(base)}.xlsx"'})
+
+
+@router.post("/datasets/{id}/diccionario")
+async def subir_diccionario(id: str, archivo: UploadFile, cliente: str = Cliente) -> dict[str, Any]:
+    """Aplica el diccionario que el estudiante llenó: enunciados, etiquetas de valor, perdidos y medida."""
+    ds = _ds(id, cliente)
+    contenido = await archivo.read()
+    if len(contenido) > 10 * 1024 * 1024:
+        raise HTTPException(413, "El diccionario supera los 10 MB")
+    try:
+        tabla = dic.leer_tabla(contenido, archivo.filename or "diccionario.xlsx")
+        resultado = dic.aplicar(ds.variables, tabla)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(400, f"No se pudo leer el diccionario: {e}")
+    almacen.guardar(ds)
+    return resultado
+
+
+@router.get("/datasets/{id}/texto_a_numero")
+def candidatas_texto(id: str, cliente: str = Cliente) -> list[dict[str, Any]]:
+    """Variables escritas con palabras («De acuerdo») que conviene pasar a números."""
+    ds = _ds(id, cliente)
+    return dic.candidatas(ds.df, ds.variables)
+
+
+class Recodificacion(BaseModel):
+    variable: str
+    mapa: dict[str, float | None]
+
+
+@router.post("/datasets/{id}/texto_a_numero")
+def recodificar_texto(id: str, cambios: list[Recodificacion], cliente: str = Cliente) -> dict[str, Any]:
+    ds = _ds(id, cliente)
+    hechas = []
+    for c in cambios:
+        try:
+            v = ds.variable(c.variable)
+        except KeyError:
+            raise HTTPException(404, f"No existe la variable {c.variable}")
+        if v.tipo != "texto":
+            raise HTTPException(400, f"{c.variable} ya es numérica")
+        try:
+            casos = dic.recodificar(ds.df, v, c.mapa)
+        except ValueError as e:
+            raise HTTPException(400, f"{c.variable}: {e}")
+        hechas.append({"variable": c.variable, "casos": casos})
+    almacen.guardar(ds)
+    return {"convertidas": hechas}
 
 
 @router.delete("/datasets/{id}")

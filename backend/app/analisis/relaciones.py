@@ -72,4 +72,5 @@ def regresion_lineal(ds: Dataset, dependiente: str, independientes: list[str]) -
                       ic.loc[nombre, 0], ic.loc[nombre, 1], vif])
     coef = tabla("Coeficientes",
                  ["Modelo", "B", "Error típ.", "Beta", "t", "Sig.", "IC 95 % inferior", "IC 95 % superior", "FIV"], filas)
-    return Salida(titulo="Regresión lineal", procedimiento="regresion_lineal", bloques=[resumen, anova, coef])
+    from .medias_extra import diagnostico_residuos
+    return Salida(titulo="Regresión lineal", procedimiento="regresion_lineal", bloques=[resumen, anova, coef, *diagnostico_residuos(m, X.values)])

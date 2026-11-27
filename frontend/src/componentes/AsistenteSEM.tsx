@@ -1,0 +1,314 @@
+import { useMemo, useState } from 'react'
+import type { Variable } from '../tipos'
+import { causasDe, cierraCirculo, hipotesis, itemsDe, mediaciones, nombreValido, revisar, type Diagnostico, type Nivel } from '../sem/revision'
+import { modeloVacio, nombreLatenteLibre, proponerCadena, renombrarLatente, sinHuerfanas, type ModeloSEM } from '../sem/sintaxis'
+
+const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
+const MEDIDA: Record<string, string> = { escala: 'escala (cantidad)', ordinal: 'ordinal (grados, como 1 a 5)', nominal: 'nominal (categorías)' }
+const SIGNO: Record<Nivel, string> = { ok: '✓', aviso: '!', error: '✕' }
+
+export const ESTIMADORES: { clave: string; nombre: string; cuando: string }[] = [
+  { clave: 'ML', nombre: 'Máxima verosimilitud (ML)', cuando: 'La opción habitual. Sirve cuando las respuestas tienen cinco o más opciones y la muestra es de 200 casos o más.' },
+  { clave: 'DWLS', nombre: 'Mínimos cuadrados ponderados diagonalmente (DWLS)', cuando: 'Para preguntas con pocas opciones de respuesta (de 2 a 4), donde ML se queda corta.' },
+  { clave: 'FIML', nombre: 'ML con información completa (FIML)', cuando: 'Cuando hay respuestas en blanco y no quiere perder esos casos.' },
+  { clave: 'GLS', nombre: 'Mínimos cuadrados generalizados (GLS)', cuando: 'Alternativa a ML; rara vez cambia las conclusiones.' },
+  { clave: 'ULS', nombre: 'Mínimos cuadrados no ponderados (ULS)', cuando: 'No supone normalidad, pero sus errores típicos son menos fiables.' },
+]
+
+interface Props {
+  variables: Variable[]
+  modelo: ModeloSEM
+  /** la medición que sale de los nombres de las variables (cli1, cli2, cli3 → CLI) */
+  propuesta: ModeloSEM
+  diagnostico: Diagnostico | null
+  nCasos: number
+  estimador: string
+  onEstimador: (e: string) => void
+  onModelo: (m: ModeloSEM) => void
+  onEstimar: (soloMedicion: boolean) => void
+  ocupado: boolean
+  estimado: boolean
+  error: string | null
+  onVerResultados: () => void
+  onAvanzado: () => void
+}
+
+/**
+ * El asistente paso a paso: el estudiante contesta tres preguntas en castellano y el
+ * modelo (el mismo ModeloSEM del lienzo) se va armando solo. No sabe de sintaxis.
+ */
+export default function AsistenteSEM(p: Props) {
+  const { modelo: m, variables } = p
+  const [paso, setPaso] = useState<1 | 2 | 3>(() => (m.latentes.length === 0 || m.latentes.some((l) => itemsDe(m, l).length < 2) ? 1 : m.regresiones.length ? 3 : 2))
+  const [borrador, setBorrador] = useState<Record<string, string>>({})
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [filtro, setFiltro] = useState<Record<string, string>>({})
+  const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const numericas = useMemo(() => variables.filter((v) => v.tipo === 'numerica'), [variables])
+
+  const duenio = new Map<string, string>()
+  for (const l of m.latentes) for (const i of itemsDe(m, l)) if (!duenio.has(i)) duenio.set(i, l)
+
+  // ---------- paso 1: conceptos y sus preguntas
+  const anadirConcepto = () => {
+    const nombre = nombreLatenteLibre(m, 'Concepto')
+    p.onModelo({ ...structuredClone(m), latentes: [...m.latentes, nombre] })
+  }
+  const quitarConcepto = (l: string) => {
+    const r = structuredClone(m)
+    r.latentes = r.latentes.filter((x) => x !== l)
+    const sin = (par: [string, string]) => par[0] !== l && par[1] !== l
+    r.cargas = r.cargas.filter(sin); r.regresiones = r.regresiones.filter(sin); r.covarianzas = r.covarianzas.filter(sin)
+    p.onModelo(sinHuerfanas(r))
+  }
+  const alternarItem = (l: string, item: string) => {
+    const r = structuredClone(m)
+    if (r.cargas.some(([a, b]) => a === l && b === item)) r.cargas = r.cargas.filter(([a, b]) => !(a === l && b === item))
+    else { r.cargas.push([l, item]); if (!r.observadas.includes(item)) r.observadas.push(item) }
+    p.onModelo(sinHuerfanas(r))
+  }
+  const confirmarNombre = (l: string) => {
+    const tecleado = borrador[l]
+    setBorrador((b) => { const c = { ...b }; delete c[l]; return c })
+    if (tecleado === undefined) return
+    const nuevo = nombreValido(tecleado)
+    if (!nuevo || nuevo === l) return
+    if (!NOMBRE.test(nuevo) || m.latentes.includes(nuevo) || variables.some((v) => v.nombre === nuevo)) {
+      setAviso(`«${nuevo}» no sirve como nombre: ya lo usa otro concepto o una variable de los datos.`); return
+    }
+    setAviso(nuevo !== tecleado.trim() ? `El nombre quedó como «${nuevo}»: el modelo no admite espacios ni tildes.` : null)
+    p.onModelo(renombrarLatente(m, l, nuevo))
+  }
+  const usarPropuesta = () => { p.onModelo(structuredClone(p.propuesta)); setAviso(null) }
+
+  // ---------- paso 2: qué influye en qué
+  const alternarCausa = (dependiente: string, predictor: string) => {
+    const r = structuredClone(m)
+    if (r.regresiones.some(([d, c]) => d === dependiente && c === predictor)) r.regresiones = r.regresiones.filter(([d, c]) => !(d === dependiente && c === predictor))
+    else { r.regresiones.push([dependiente, predictor]); if (!r.latentes.includes(predictor) && !r.observadas.includes(predictor)) r.observadas.push(predictor) }
+    p.onModelo(sinHuerfanas(r))
+  }
+  const otras = numericas.filter((v) => !duenio.has(v.nombre) && !m.latentes.includes(v.nombre))
+
+  // ---------- paso 3: revisión
+  const puntos = useMemo(() => revisar(m, variables, p.diagnostico, p.nCasos), [m, variables, p.diagnostico, p.nCasos])
+  const errores = puntos.filter((x) => x.nivel === 'error').length
+  const avisos = puntos.filter((x) => x.nivel === 'aviso').length
+  const hs = hipotesis(m), meds = mediaciones(m)
+  const paso1Listo = m.latentes.length > 0 && m.latentes.every((l) => itemsDe(m, l).length >= 2)
+  const vacio = m.latentes.length === 0
+
+  const irA = (n: 1 | 2 | 3) => { setAviso(null); setPaso(n) }
+
+  return (
+    <div className="guia-sem">
+      <ol className="guia-pasos">
+        {([[1, 'Conceptos', '¿Qué quiere medir?'], [2, 'Relaciones', '¿Qué influye en qué?'], [3, 'Revisar y estimar', '¿Está listo?']] as const).map(([n, t, s]) => (
+          <li key={n} className={paso === n ? 'actual' : paso > n ? 'hecho' : ''}>
+            <button onClick={() => irA(n)} disabled={n > 1 && !paso1Listo} title={n > 1 && !paso1Listo ? 'Primero complete el paso 1: cada concepto con dos preguntas o más' : ''}>
+              <span className="num">{paso > n ? '✓' : n}</span>
+              <span><b>{t}</b><br /><span className="tenue">{s}</span></span>
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      <div className="guia-cuerpo">
+        {paso === 1 && (<>
+          <h4>Paso 1 · ¿Qué conceptos quiere medir?</h4>
+          <p className="guia-explica">
+            Un <b>concepto</b> (o <i>constructo</i>) es una idea que no se observa directamente, como el clima laboral o la satisfacción.
+            Se mide con varias <b>preguntas</b> de la encuesta que apuntan a lo mismo. Dele un nombre a cada concepto y marque sus preguntas:
+            lo recomendado son <b>tres o más</b> por concepto.
+          </p>
+          {vacio && p.propuesta.latentes.length > 0 && (
+            <div className="guia-propuesta">
+              <b>Sus datos ya traen una pista.</b> Por los nombres de las variables encontré {p.propuesta.latentes.length === 1 ? 'un grupo' : `${p.propuesta.latentes.length} grupos`} de preguntas:
+              <ul>{p.propuesta.latentes.map((l) => <li key={l}><code>{l}</code>: {itemsDe(p.propuesta, l).join(', ')}</li>)}</ul>
+              <button className="primario" onClick={usarPropuesta}>Usar esta propuesta</button>
+              <span className="tenue"> Después puede cambiar los nombres y las preguntas.</span>
+            </div>
+          )}
+          {m.latentes.map((l) => {
+            const items = itemsDe(m, l)
+            const estado: Nivel = items.length >= 3 ? 'ok' : items.length === 2 ? 'aviso' : 'error'
+            const f = sinTildes(filtro[l] ?? '').trim()
+            // las marcadas siempre a la vista y primero; el resto, las que coinciden con la búsqueda
+            const visibles = numericas.filter((v) => items.includes(v.nombre) || !f || sinTildes(`${v.nombre} ${v.etiqueta}`).includes(f))
+              .sort((a, b) => Number(items.includes(b.nombre)) - Number(items.includes(a.nombre)))
+            return (
+              <div key={l} className="guia-tarjeta">
+                <div className="guia-tarjeta-cab">
+                  <label>Nombre del concepto
+                    <input value={borrador[l] ?? l} spellCheck={false} aria-label={`Nombre del concepto ${l}`}
+                      onChange={(e) => setBorrador((b) => ({ ...b, [l]: e.target.value }))}
+                      onFocus={(e) => e.target.select()} onBlur={() => confirmarNombre(l)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+                  </label>
+                  <span className={`guia-cuenta ${estado}`}>
+                    {items.length} {items.length === 1 ? 'pregunta' : 'preguntas'}{estado === 'ok' ? ' ✓' : estado === 'aviso' ? ' · mejor tres' : ' · faltan'}
+                  </span>
+                  <button className="enlace" onClick={() => quitarConcepto(l)} title="Quita el concepto y sus relaciones">Quitar</button>
+                </div>
+                <div className="tenue">Marque las preguntas que miden «{l}» (pase el cursor sobre una para ver sus opciones de respuesta):</div>
+                {numericas.length > 12 && (
+                  <input className="guia-buscar" value={filtro[l] ?? ''} placeholder={`Buscar entre las ${numericas.length} variables por nombre o por texto de la pregunta…`}
+                    onChange={(e) => setFiltro((x) => ({ ...x, [l]: e.target.value }))} />
+                )}
+                <ul className="guia-items">
+                  {visibles.map((v) => {
+                    const de = duenio.get(v.nombre)
+                    const marcada = items.includes(v.nombre)
+                    const ajena = !marcada && de !== undefined
+                    const valores = Object.entries(v.etiquetas_valores).filter(([k]) => !v.perdidos.includes(Number(k))).map(([k, t]) => `${k} = ${t}`).join(' · ')
+                    return (
+                      <li key={v.nombre} className={ajena ? 'ajena' : ''}>
+                        <label title={ajena ? `Ya mide «${de}». Lo habitual es que cada pregunta pertenezca a un solo concepto.` : `${MEDIDA[v.medida]}${valores ? `
+Respuestas: ${valores}` : ''}`}>
+                          <input type="checkbox" checked={marcada} disabled={ajena} onChange={() => alternarItem(l, v.nombre)} />
+                          <span className={`icono-medida ${v.medida}`} />
+                          <code>{v.nombre}</code>
+                          {v.etiqueta && <span className="guia-etiqueta"> {v.etiqueta}</span>}
+                          {ajena && <span className="tenue"> (en «{de}»)</span>}
+                        </label>
+                      </li>
+                    )
+                  })}
+                  {visibles.length === 0 && <li className="tenue" style={{ padding: '4px 8px' }}>Ninguna variable coincide con «{filtro[l]}».</li>}
+                </ul>
+              </div>
+            )
+          })}
+          {numericas.length === 0 && <div className="error-dialogo">Este conjunto de datos no tiene variables numéricas: un SEM las necesita.</div>}
+          <div className="fila-asistente">
+            <button onClick={anadirConcepto}>+ Añadir {m.latentes.length ? 'otro' : 'un'} concepto</button>
+            {!vacio && p.propuesta.latentes.length > 0 && <button className="enlace" onClick={() => { if (confirm('Se reemplazan los conceptos actuales por los detectados en los nombres de las variables. ¿Continuar?')) usarPropuesta() }}>Volver a la propuesta automática</button>}
+          </div>
+          <div className="guia-leyenda tenue">
+            <span className="icono-medida escala" />escala&nbsp;&nbsp;<span className="icono-medida ordinal" />ordinal&nbsp;&nbsp;<span className="icono-medida nominal" />nominal
+            &nbsp;·&nbsp; el nivel de medida se cambia en la Vista de variables
+          </div>
+        </>)}
+
+        {paso === 2 && (<>
+          <h4>Paso 2 · ¿Qué influye en qué?</h4>
+          <p className="guia-explica">
+            Aquí va su <b>teoría</b>: qué concepto explica a cuál. Cada relación que marque es una <b>hipótesis</b> que el modelo pondrá a prueba
+            y una flecha en el diagrama de la derecha. Si todavía no tiene hipótesis, déjelo en blanco: el programa comprobará solo la medición.
+          </p>
+          {m.latentes.length < 2 && <div className="guia-nota">Con un solo concepto no hay relaciones que proponer. Puede seguir al paso 3 y comprobar su medición.</div>}
+          {m.latentes.length >= 2 && m.latentes.map((l) => {
+            const causas = causasDe(m, l)
+            return (
+              <div key={l} className="guia-tarjeta">
+                <div className="guia-pregunta">¿Qué influye en <b>«{l}»</b>?</div>
+                <div className="guia-chips">
+                  {m.latentes.filter((x) => x !== l).map((x) => {
+                    const marcada = causas.includes(x)
+                    const circulo = !marcada && cierraCirculo(m, l, x)
+                    return (
+                      <label key={x} className={`chip ${marcada ? 'marcada' : ''} ${circulo ? 'bloqueada' : ''}`}
+                        title={circulo ? `«${l}» ya influye en «${x}» (directa o indirectamente). Marcar esto cerraría un círculo que este modelo no admite.` : `${x} → ${l}`}>
+                        <input type="checkbox" checked={marcada} disabled={circulo} onChange={() => alternarCausa(l, x)} />{x}
+                      </label>
+                    )
+                  })}
+                  {causas.length === 0 && <span className="tenue">nada: «{l}» es un punto de partida</span>}
+                </div>
+                {otras.length > 0 && (
+                  <details>
+                    <summary>Añadir una variable de los datos como causa (edad, antigüedad, salario…)</summary>
+                    <div className="guia-chips">
+                      {otras.map((v) => (
+                        <label key={v.nombre} className={`chip ${causas.includes(v.nombre) ? 'marcada' : ''}`} title={v.etiqueta || v.nombre}>
+                          <input type="checkbox" checked={causas.includes(v.nombre)} onChange={() => alternarCausa(l, v.nombre)} />{v.nombre}
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )
+          })}
+          {m.latentes.length >= 2 && m.regresiones.length === 0 && (
+            <div className="fila-asistente">
+              <button onClick={() => p.onModelo(proponerCadena(m))} title="El primero influye en el segundo, el segundo en el tercero…">Proponer una cadena: {m.latentes.join(' → ')}</button>
+            </div>
+          )}
+          {hs.length > 0 && (
+            <div className="guia-hipotesis">
+              <b>Sus hipótesis, en palabras</b>
+              <ul>{hs.map((h) => <li key={h}>{h}</li>)}</ul>
+              {meds.map(([a, b, c]) => (
+                <div key={`${a}${b}${c}`} className="tenue">«{a}» llega a «{c}» a través de «{b}»: es un <b>efecto indirecto</b> (mediación).</div>
+              ))}
+            </div>
+          )}
+        </>)}
+
+        {paso === 3 && (<>
+          <h4>Paso 3 · Revise antes de estimar</h4>
+          <p className="guia-explica">
+            El programa revisó su modelo y sus datos. Lo marcado con <span className="guia-signo error">✕</span> impide estimar;
+            lo marcado con <span className="guia-signo aviso">!</span> se puede estimar, pero conviene leerlo.
+          </p>
+          <div className={`guia-veredicto ${errores ? 'error' : avisos ? 'aviso' : 'ok'}`}>
+            {errores ? `Hay ${errores} ${errores === 1 ? 'problema' : 'problemas'} que corregir antes de estimar.`
+              : avisos ? `Se puede estimar. Hay ${avisos} ${avisos === 1 ? 'punto' : 'puntos'} para tener en cuenta.`
+                : 'Todo en orden: el modelo está listo para estimar.'}
+          </div>
+          <ul className="guia-revision">
+            {puntos.map((x) => (
+              <li key={x.titulo} className={x.nivel}>
+                <span className={`guia-signo ${x.nivel}`}>{SIGNO[x.nivel]}</span>
+                <div><b>{x.titulo}</b><div>{x.detalle}</div>{x.como && <div className="guia-como">Qué hacer: {x.como}</div>}</div>
+              </li>
+            ))}
+          </ul>
+          <label className="guia-estimador">¿Con qué método se estima?
+            <select value={p.estimador} onChange={(e) => p.onEstimador(e.target.value)}>
+              {ESTIMADORES.map((e) => <option key={e.clave} value={e.clave}>{e.nombre}</option>)}
+            </select>
+            <span className="tenue">{ESTIMADORES.find((e) => e.clave === p.estimador)?.cuando}</span>
+          </label>
+          <div className="guia-orden">
+            <b>El orden recomendado</b>
+            <ol>
+              <li><b>Primero la medición.</b> Comprueba que las preguntas miden bien cada concepto (cargas de 0,60 o más), sin las flechas entre conceptos.</li>
+              <li><b>Después el modelo completo.</b> Con la medición en orden, se ponen a prueba las hipótesis.</li>
+            </ol>
+          </div>
+          {p.error && <div className="error-dialogo">{p.error}</div>}
+          {p.estimado && !p.ocupado && (
+            <div className="guia-veredicto ok">
+              Estimado. Los números sobre las flechas del diagrama son los coeficientes estandarizados (con * si son significativos).
+              <button className="primario" onClick={p.onVerResultados}>Ver las tablas de resultados</button>
+            </div>
+          )}
+          <div className="fila-asistente guia-estimar">
+            <button onClick={() => p.onEstimar(true)} disabled={p.ocupado || errores > 0 || m.regresiones.length === 0}
+              title={m.regresiones.length === 0 ? 'El modelo no tiene relaciones: el botón de la derecha ya estima solo la medición' : 'Análisis factorial confirmatorio: solo las cargas'}>
+              1.º Estimar solo la medición
+            </button>
+            <button className="primario" onClick={() => p.onEstimar(false)} disabled={p.ocupado || errores > 0}>
+              {p.ocupado ? 'Estimando…' : m.regresiones.length ? '2.º Estimar el modelo completo' : 'Estimar la medición'}
+            </button>
+          </div>
+        </>)}
+        {aviso && <div className="guia-nota">{aviso}</div>}
+      </div>
+
+      <div className="guia-pie">
+        <button className="enlace" onClick={p.onAvanzado} title="El lienzo para dibujar y la sintaxis para escribir, como antes">Modo avanzado: dibujar o escribir el modelo</button>
+        <span className="espacio" />
+        {!vacio && paso === 1 && <button className="enlace" onClick={() => { if (confirm('¿Empezar de cero? Se borran los conceptos y las relaciones.')) p.onModelo(modeloVacio()) }}>Empezar de cero</button>}
+        {paso > 1 && <button onClick={() => irA((paso - 1) as 1 | 2)}>← Atrás</button>}
+        {paso < 3 && (
+          <button className="primario" onClick={() => irA((paso + 1) as 2 | 3)} disabled={!paso1Listo}
+            title={paso1Listo ? '' : 'Cada concepto necesita al menos dos preguntas marcadas'}>
+            Siguiente →
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

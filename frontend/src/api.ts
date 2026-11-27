@@ -1,4 +1,5 @@
 import type { PaginaFilas, ResumenDataset, Salida, Variable } from './tipos'
+import type { Diagnostico } from './sem/revision'
 
 const BASE = '/api'
 
@@ -45,6 +46,8 @@ export const api = {
     pedir<ResumenDataset>(`/datasets/nuevo?nombre=${encodeURIComponent(nombre)}`, { method: 'POST' }),
 
   detalle: (id: string) => pedir<{ resumen: ResumenDataset; variables: Variable[] }>(`/datasets/${id}`),
+
+  diagnostico: (id: string) => pedir<Diagnostico>(`/datasets/${id}/diagnostico`),
 
   borrarDataset: (id: string) => pedir<{ ok: boolean }>(`/datasets/${id}`, { method: 'DELETE' }),
 

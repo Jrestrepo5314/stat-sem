@@ -72,7 +72,16 @@ class BloqueGrafo(BaseModel):
     aristas: list[dict[str, Any]]
 
 
+class BloqueFigura(BaseModel):
+    """Un gráfico estadístico ya dibujado por el servidor (SVG): la pantalla lo muestra tal cual."""
+
+    tipo: Literal["figura"] = "figura"
+    titulo: str
+    svg: str
+    notas: list[str] = Field(default_factory=list)
+
+
 class Salida(BaseModel):
     titulo: str
     procedimiento: str
-    bloques: list[BloqueTabla | BloqueTexto | BloqueGrafo]
+    bloques: list[BloqueTabla | BloqueTexto | BloqueGrafo | BloqueFigura]

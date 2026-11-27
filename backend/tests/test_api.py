@@ -40,7 +40,8 @@ def test_lee_sav_con_metadatos(cliente, ds_id):
     assert vars_["sexo"]["medida"] == "nominal"
     assert vars_["satisfaccion"]["perdidos"] == [9.0]
     assert vars_["antiguedad"]["decimales"] == 1 and vars_["salario"]["decimales"] == 0
-    assert vars_["cli1"]["etiqueta"] == "Clima: apoyo del jefe"
+    assert vars_["cli1"]["etiqueta"] == "Clima: Mi jefe inmediato me apoya cuando lo necesito"
+    assert vars_["cli1"]["etiquetas_valores"]["5"] == "Totalmente de acuerdo"
 
 
 def test_pagina_de_filas_y_nulos(cliente, ds_id):

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background, ConnectionMode, Controls, ReactFlow, applyNodeChanges,
-  type Connection, type Edge, type Node, type NodeChange,
+  type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { exportarPNG, exportarSVG } from '../exportar'
@@ -9,6 +9,9 @@ import { disponer, type Posiciones } from '../sem/disposicion'
 import { aristasDeModelo, etiquetasDeGrafo, modeloDeGrafo, nodosDeModelo } from '../sem/grafo'
 import { analizar, compatibles, generar, modeloVacio, nombreLatenteLibre, proponerCadena, proponerMedicion, soloMedicion, iguales, type ModeloSEM } from '../sem/sintaxis'
 import type { BloqueGrafo, Variable } from '../tipos'
+import { api } from '../api'
+import { lecturaDeLaSintaxis, type Diagnostico } from '../sem/revision'
+import AsistenteSEM, { ESTIMADORES } from './AsistenteSEM'
 import { TIPOS_NODO } from './NodosSEM'
 import { TIPOS_ARISTA } from './AristasSEM'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from '../pantallaCompleta'
@@ -17,6 +20,8 @@ type Herramienta = 'mover' | 'flecha' | 'covarianza'
 const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
 
 interface Props {
+  datasetId: string
+  nCasos: number
   variables: Variable[]
   sintaxis: string
   posiciones: Posiciones
@@ -30,12 +35,21 @@ interface Props {
  * Lienzo del modelo SEM. El modelo (ModeloSEM) es la única fuente de verdad: el lienzo y la
  * sintaxis se derivan de él, y cualquiera de los dos lo modifica.
  */
-export default function LienzoSEM({ variables, sintaxis, posiciones, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
+export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posiciones, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
   const [modelo, setModelo] = useState<ModeloSEM>(() => analizar(sintaxis).modelo)
   const [pos, setPos] = useState<Posiciones>(() => disponer(analizar(sintaxis).modelo, posiciones))
   const [texto, setTexto] = useState(sintaxis)
   const [erroresSintaxis, setErroresSintaxis] = useState<string[]>([])
   const [herramienta, setHerramienta] = useState<Herramienta>('flecha')
+  // Quien llega con el lienzo vacío empieza por el asistente paso a paso; quien llega con un
+  // modelo ya escrito (el ejemplo, el enlace del tutor) lo ve como siempre, listo para estimar.
+  const [modo, setModo] = useState<'guiado' | 'avanzado'>(() => (sintaxis.trim() ? 'avanzado' : 'guiado'))
+  const [diagnostico, setDiagnostico] = useState<Diagnostico | null>(null)
+  useEffect(() => {
+    let vivo = true
+    api.diagnostico(datasetId).then((d) => { if (vivo) setDiagnostico(d) }).catch(() => { /* la revisión sigue sin él */ })
+    return () => { vivo = false }
+  }, [datasetId])
   const [estimador, setEstimador] = useState('ML')
   const [estandarizado, setEstandarizado] = useState(true)
   const [ocupado, setOcupado] = useState(false)
@@ -43,6 +57,7 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
   const [nodos, setNodos] = useState<Node[]>([])
   const ref = useRef<HTMLDivElement>(null)
   const temporizador = useRef<number | null>(null)
+  const flujo = useRef<ReactFlowInstance | null>(null)
   const enPantallaCompleta = usePantallaCompleta()
 
   // las estimaciones solo se muestran si corresponden al modelo que está en el lienzo
@@ -168,6 +183,22 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
   const estimarCFA = () => ejecutar(generar(soloMedicion(modelo)))
   const tieneRegresiones = modelo.regresiones.length > 0
 
+  const lectura = useMemo(() => lecturaDeLaSintaxis(modelo), [modelo])
+  // En el asistente el estudiante no toca el lienzo: el diagrama se reencuadra solo cada vez
+  // que el modelo crece, para que siempre se vea entero.
+  const forma = `${modo}|${modelo.latentes.length}|${modelo.observadas.length}|${modelo.regresiones.length}`
+  useEffect(() => {
+    if (modo !== 'guiado') return
+    const t = window.setTimeout(() => flujo.current?.fitView({ padding: 0.12, duration: 250 }), 120)
+    return () => window.clearTimeout(t)
+  }, [forma, modo])
+  const aGuiado = () => {
+    // lo que se esté tecleando en la sintaxis entra al modelo antes de cambiar de vista
+    if (temporizador.current) { window.clearTimeout(temporizador.current); temporizador.current = null }
+    const { modelo: mm } = analizar(texto)
+    if (texto.trim() && !iguales(mm, modelo)) { setModelo(mm); setPos((q) => disponer(mm, q)) }
+    setModo('guiado')
+  }
   const lienzo = () => ref.current?.querySelector('.react-flow') as HTMLElement
   const enModelo = new Set([...modelo.observadas, ...modelo.latentes])
 
@@ -179,14 +210,20 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
       <div className="modal lienzo-sem">
         <div className="lienzo-cabecera">
           <h3>Modelo de ecuaciones estructurales</h3>
+          <div className="conmutador-modo" role="tablist">
+            <button className={modo === 'guiado' ? 'activa' : ''} onClick={aGuiado} title="Tres preguntas en castellano; el modelo se arma solo">Asistente paso a paso</button>
+            <button className={modo === 'avanzado' ? 'activa' : ''} onClick={() => setModo('avanzado')} title="Dibujar en el lienzo o escribir la sintaxis">Modo avanzado</button>
+          </div>
           <div className="herramientas">
+            {modo === 'avanzado' && <>
             <button className={herramienta === 'mover' ? 'activa' : ''} onClick={() => setHerramienta('mover')} title="Solo mover nodos">Mover</button>
             <button className={herramienta === 'flecha' ? 'activa' : ''} onClick={() => setHerramienta('flecha')} title="Arrastre de un nodo a otro: latente→indicador crea una carga; en otro caso una regresión">→ Carga / regresión</button>
             <button className={herramienta === 'covarianza' ? 'activa' : ''} onClick={() => setHerramienta('covarianza')} title="Arrastre de un nodo a otro">↔ Covarianza</button>
             <span className="sep" />
             <button onClick={anadirLatente}>+ Constructo latente</button>
-            <button onClick={reordenar}>Reordenar</button>
-            <button onClick={limpiar}>Vaciar</button>
+            </>}
+            <button onClick={reordenar} title="Vuelve a acomodar el diagrama">Reordenar</button>
+            {modo === 'avanzado' && <button onClick={limpiar}>Vaciar</button>}
             <span className="sep" />
             <button onClick={() => exportarPNG(lienzo(), 'modelo_sem.png')}>PNG</button>
             <button onClick={() => exportarSVG(lienzo(), 'modelo_sem.svg')}>SVG</button>
@@ -199,8 +236,14 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
           )}
           <button className="cerrar" onClick={onCerrar} title="Cerrar">×</button>
         </div>
-        <div className="lienzo-cuerpo">
-          <div className="lista-disponibles">
+        <div className={`lienzo-cuerpo ${modo}`}>
+          {modo === 'guiado' && (
+            <AsistenteSEM variables={variables} modelo={modelo} propuesta={medicionPropuesta} diagnostico={diagnostico} nCasos={nCasos}
+              estimador={estimador} onEstimador={setEstimador} onModelo={(mm) => cambiarModelo(mm, {})}
+              onEstimar={(solo) => ejecutar(generar(solo ? soloMedicion(modelo) : modelo))}
+              ocupado={ocupado} estimado={!!etiquetas} error={error} onVerResultados={onCerrar} onAvanzado={() => setModo('avanzado')} />
+          )}
+          {modo === 'avanzado' && <div className="lista-disponibles">
             <div className="titulo-lista">Variables observadas (clic para añadir)</div>
             <ul>
               {variables.filter((v) => v.tipo === 'numerica').map((v) => (
@@ -209,14 +252,19 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
                 </li>
               ))}
             </ul>
-            <div className="tenue">Supr borra el nodo o la flecha seleccionada. Doble clic en un constructo para renombrarlo.</div>
-          </div>
+            <div className="tenue">
+              <span className="icono-medida escala" />escala <span className="icono-medida ordinal" />ordinal <span className="icono-medida nominal" />nominal · tachada = ya está en el modelo.
+              Supr borra el nodo o la flecha seleccionada. Doble clic en un constructo para renombrarlo.
+            </div>
+          </div>}
+          <div className="columna-lienzo">
           <div className="lienzo" ref={ref}>
             <ReactFlow
               nodes={nodos} edges={aristas} nodeTypes={TIPOS_NODO} edgeTypes={TIPOS_ARISTA}
               onNodesChange={onNodesChange} onConnect={onConnect}
               onNodesDelete={onNodesDelete} onEdgesDelete={onEdgesDelete}
               onNodeDoubleClick={(_, n) => renombrar(n.id)}
+              onInit={(i) => { flujo.current = i }}
               connectionMode={ConnectionMode.Loose}
               nodesConnectable={herramienta !== 'mover'}
               deleteKeyCode={['Delete', 'Backspace']}
@@ -224,10 +272,21 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
               <Background gap={16} color="#e4e7eb" />
               <Controls showInteractive={false} />
             </ReactFlow>
+            {modo === 'guiado' && nodos.length === 0 && <div className="lienzo-vacio">Aquí aparecerá el diagrama de su modelo a medida que conteste las preguntas de la izquierda.</div>}
           </div>
-          <div className="panel-sintaxis">
+          {modo === 'guiado' && (
+            <div className="lectura-sintaxis">
+              <div className="titulo-lista">Así queda escrito su modelo <span className="tenue">(óvalo = concepto · rectángulo = pregunta · flecha = «influye en»)</span></div>
+              {lectura.length === 0 ? <div className="tenue">Todavía no hay nada escrito.</div> : (
+                <table><tbody>{lectura.map((x) => <tr key={x.linea}><td><code>{x.linea}</code></td><td>{x.lectura}</td></tr>)}</tbody></table>
+              )}
+              {lectura.length > 0 && <div className="tenue"><code>=~</code> «se mide con» · <code>~</code> «depende de» · <code>~~</code> «covaría con». Es la sintaxis que usan lavaan y otros programas.</div>}
+            </div>
+          )}
+          </div>
+          {modo === 'avanzado' && <div className="panel-sintaxis">
             <div className="asistente-sem">
-              <div className="titulo-lista">¿Por dónde empiezo? Un SEM en tres pasos</div>
+              <div className="titulo-lista">¿Por dónde empiezo? Un SEM en tres pasos · <button className="enlace" onClick={aGuiado}>abrir el asistente paso a paso</button></div>
               <ol>
                 <li><b>Medición.</b> Cada constructo se mide con sus ítems. Si las variables se llaman <code>fu1, fu2, fu3</code>, el asistente las agrupa solo.</li>
                 <li><b>Estructura.</b> Qué constructo explica a cuál: las flechas de la teoría.</li>
@@ -261,12 +320,9 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
             {erroresSintaxis.map((e, i) => <div key={i} className="error-dialogo">{e}</div>)}
             <label>Estimador
               <select value={estimador} onChange={(e) => setEstimador(e.target.value)}>
-                <option value="ML">Máxima verosimilitud (ML)</option>
-                <option value="GLS">Mínimos cuadrados generalizados (GLS)</option>
-                <option value="ULS">Mínimos cuadrados no ponderados (ULS)</option>
-                <option value="DWLS">Mínimos cuadrados ponderados diagonalmente (DWLS)</option>
-                <option value="FIML">ML con información completa (FIML)</option>
+                {ESTIMADORES.map((e) => <option key={e.clave} value={e.clave}>{e.nombre}</option>)}
               </select>
+              <span className="tenue">{ESTIMADORES.find((e) => e.clave === estimador)?.cuando}</span>
             </label>
             <label className="check"><input type="checkbox" checked={estandarizado} onChange={(e) => setEstandarizado(e.target.checked)} /> Coeficientes estandarizados en el diagrama</label>
             {etiquetas && <div className="tenue">El lienzo muestra las estimaciones del último ajuste de este modelo.</div>}
@@ -280,7 +336,7 @@ export default function LienzoSEM({ variables, sintaxis, posiciones, estimacione
               )}
               <button className="primario" onClick={() => ejecutar()} disabled={ocupado || !texto.trim()}>{ocupado ? 'Estimando…' : tieneRegresiones ? 'Estimar el modelo completo' : 'Estimar'}</button>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

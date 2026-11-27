@@ -17,6 +17,8 @@ import pyreadstat
 CARGAS = {"clima": [0.80, 0.75, 0.70], "compromiso": [0.85, 0.80, 0.70], "desempeno": [0.75, 0.80, 0.70]}
 BETA_CLIMA_COMPROMISO = 0.60
 BETA_COMPROMISO_DESEMPENO = 0.50
+# escala de acuerdo de los nueve ítems
+ACUERDO = {1: "Totalmente en desacuerdo", 2: "En desacuerdo", 3: "Ni de acuerdo ni en desacuerdo", 4: "De acuerdo", 5: "Totalmente de acuerdo"}
 
 
 def generar(n: int = 400, semilla: int = 7) -> tuple[pd.DataFrame, dict]:
@@ -43,15 +45,26 @@ def generar(n: int = 400, semilla: int = 7) -> tuple[pd.DataFrame, dict]:
     df.loc[rng.choice(n, 12, replace=False), "satisfaccion"] = 9
     df.loc[rng.choice(n, 8, replace=False), "antiguedad"] = np.nan
     meta = {
-        "column_labels": ["Identificador", "Clima: apoyo del jefe", "Clima: recursos", "Clima: comunicación",
-                          "Compromiso: orgullo", "Compromiso: permanencia", "Compromiso: esfuerzo",
-                          "Desempeño: metas", "Desempeño: calidad", "Desempeño: iniciativa",
-                          "Sexo", "Área de trabajo", "Antigüedad (años)", "Salario mensual (USD)",
-                          "Satisfacción general"],
+        # La etiqueta de cada ítem es el enunciado que leyó el empleado, precedido de su concepto:
+        # así el estudiante ve qué se preguntó cuando arma el modelo en el asistente.
+        "column_labels": ["Identificador",
+                          "Clima: Mi jefe inmediato me apoya cuando lo necesito",
+                          "Clima: Cuento con los recursos necesarios para hacer bien mi trabajo",
+                          "Clima: En mi área la comunicación es clara y oportuna",
+                          "Compromiso: Me siento orgulloso de trabajar en esta empresa",
+                          "Compromiso: Quiero seguir trabajando aquí en los próximos años",
+                          "Compromiso: Estoy dispuesto a esforzarme más de lo exigido por la empresa",
+                          "Desempeño: Cumplo las metas que se me asignan",
+                          "Desempeño: Mi trabajo cumple los estándares de calidad esperados",
+                          "Desempeño: Propongo mejoras por iniciativa propia",
+                          "Sexo", "Área de trabajo", "Antigüedad en la empresa (años)", "Salario mensual (USD)",
+                          "En general, ¿qué tan satisfecho está con su trabajo?"],
         "variable_value_labels": {
+            **{f"{p}{k}": dict(ACUERDO) for p in ("cli", "com", "des") for k in (1, 2, 3)},
             "sexo": {1: "Mujer", 2: "Hombre"},
             "area": {1: "Operaciones", 2: "Comercial", 3: "Administración"},
-            "satisfaccion": {1: "Muy insatisfecho", 5: "Muy satisfecho", 9: "No responde"},
+            "satisfaccion": {1: "Muy insatisfecho", 2: "Insatisfecho", 3: "Ni satisfecho ni insatisfecho", 4: "Satisfecho",
+                             5: "Muy satisfecho", 9: "No responde"},
         },
         "missing_ranges": {"satisfaccion": [9]},
         "variable_measure": {"id": "nominal", "sexo": "nominal", "area": "nominal",

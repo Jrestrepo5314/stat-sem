@@ -63,7 +63,15 @@ export interface BloqueGrafo {
   aristas: AristaGrafo[]
 }
 
-export type Bloque = BloqueTabla | BloqueTexto | BloqueGrafo
+/** Un gráfico estadístico que el servidor entrega ya dibujado en SVG. */
+export interface BloqueFigura {
+  tipo: 'figura'
+  titulo: string
+  svg: string
+  notas: string[]
+}
+
+export type Bloque = BloqueTabla | BloqueTexto | BloqueGrafo | BloqueFigura
 
 export interface Salida {
   titulo: string

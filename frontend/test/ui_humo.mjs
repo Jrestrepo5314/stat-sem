@@ -5,7 +5,7 @@ import puppeteer from 'puppeteer-core'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const URL = 'http://127.0.0.1:5173'
+const URL = process.env.URL || 'http://127.0.0.1:5173'
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
 const SAV = resolve('../backend/data/ejemplos/encuesta_demo.sav')
@@ -80,7 +80,10 @@ await foto('07_resultado_anova')
 
 // --- lienzo SEM: sintaxis → lienzo
 await clicTexto('.menu > button', 'SEM')
-await clicTexto('.menu-item', 'Lienzo')
+await clicTexto('.menu-item', 'Construir un modelo')
+// con el lienzo vacío se abre el asistente paso a paso; esta prueba ejercita el modo avanzado
+await page.waitForSelector('.guia-sem')
+await clicTexto('.conmutador-modo button', 'Modo avanzado')
 await page.waitForSelector('.lienzo-sem textarea')
 await escribirTextarea('.lienzo-sem textarea', `clima =~ cli1 + cli2 + cli3
 compromiso =~ com1 + com2 + com3

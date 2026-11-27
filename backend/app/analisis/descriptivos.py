@@ -93,6 +93,8 @@ def _explorar_serie(s: pd.Series) -> list[list]:
         ["Máximo", s.max(), None],
         ["Rango", s.max() - s.min(), None],
         ["Rango intercuartílico", q3 - q1, None],
+        ["Coeficiente de variación (%)", 100 * s.std(ddof=1) / media if media else None, None],
+        ["Valores atípicos (fuera de 1,5 × RIC)", int(((s < q1 - 1.5 * (q3 - q1)) | (s > q3 + 1.5 * (q3 - q1))).sum()), None],
         ["Asimetría", s.skew() if n > 2 else None, _se_asimetria(n)],
         ["Curtosis", s.kurt() if n > 3 else None, _se_curtosis(n)],
     ]
