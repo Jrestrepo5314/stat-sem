@@ -1,7 +1,6 @@
 // Del modelo (y sus posiciones) a los nodos y aristas de React Flow, y del grafo que
 // devuelve el servidor tras estimar al modelo, para poder compararlos.
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
-import { numero } from '../formato'
 import type { AristaGrafo, BloqueGrafo } from '../tipos'
 import { ANCHO_LAT, ANCHO_OBS, type Posiciones } from './disposicion'
 import { modeloVacio, type ModeloSEM } from './sintaxis'
@@ -45,11 +44,12 @@ export function nodosDeModelo(m: ModeloSEM, pos: Posiciones): Node[] {
 }
 
 export function aristasDeModelo(m: ModeloSEM, pos: Posiciones, etiquetas?: Etiquetas): Edge[] {
-  const flecha = (color: string) => ({ type: MarkerType.ArrowClosed, width: 18, height: 18, color })
+  const flecha = (color: string, lado = 18) => ({ type: MarkerType.ArrowClosed, width: lado, height: lado, color })
+  const significativa = (clave: string) => { const e = etiquetas?.get(clave); return !e || e.p === null || e.p < 0.05 }
   const rotulo = (clave: string) => {
     const e = etiquetas?.get(clave)
     if (!e || e.valor === null) return ''
-    return numero(e.valor, 2) + (e.p !== null && e.p < 0.05 ? '*' : '')
+    return e.valor.toFixed(2) + (e.p !== null && e.p < 0.05 ? '*' : '')   // siempre dos decimales: 0.70, no 0.7
   }
   const comun = (label: string) => ({
     label, labelStyle: { fontSize: 11, fill: '#1f2933' }, labelBgStyle: { fill: '#fff', fillOpacity: 0.9 },
@@ -57,14 +57,17 @@ export function aristasDeModelo(m: ModeloSEM, pos: Posiciones, etiquetas?: Etiqu
   const out: Edge[] = []
   for (const [lat, ind] of m.cargas) {
     const k = claveArista('carga', lat, ind)
-    out.push({ id: k, source: lat, target: ind, ...conectores(pos, lat, ind), ...comun(rotulo(k)), type: 'rotulada', data: { t: 0.5 },
-      markerEnd: flecha('#334e68'), style: { stroke: '#334e68', strokeWidth: 1.4 } })
+    out.push({ id: k, source: lat, target: ind, ...conectores(pos, lat, ind), ...comun(rotulo(k)), type: 'rotulada', data: { t: 0.56, recta: true, clase: 'carga' },
+      markerEnd: flecha('#5b7083', 14), style: { stroke: '#5b7083', strokeWidth: 1.3 } })
   }
   for (const [dep, pred] of m.regresiones) {
     const k = claveArista('regresion', pred, dep)
     // el rótulo va cerca del origen: en el punto medio chocaba con las cargas de otro constructo
-    out.push({ id: k, source: pred, target: dep, ...conectores(pos, pred, dep), ...comun(rotulo(k)), type: 'rotulada', data: { t: 0.3 },
-      markerEnd: flecha('#1f5f8b'), style: { stroke: '#1f5f8b', strokeWidth: 2.2 } })
+    out.push({ id: k, source: pred, target: dep, ...conectores(pos, pred, dep), ...comun(rotulo(k)), type: 'rotulada',
+      // una hipótesis que no resultó significativa se dibuja gris y punteada: se ve de un vistazo cuál se sostiene
+      data: { t: 0.3, clase: significativa(k) ? 'estructural' : 'estructural no-significativa' },
+      markerEnd: flecha(significativa(k) ? '#17507a' : '#9aa5b1', 20),
+      style: significativa(k) ? { stroke: '#17507a', strokeWidth: 2.8 } : { stroke: '#9aa5b1', strokeWidth: 2, strokeDasharray: '7 5' } })
   }
   for (const [a, b] of m.covarianzas) {
     const k = claveArista('covarianza', a, b)

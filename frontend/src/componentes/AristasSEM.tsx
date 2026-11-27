@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyflow/react'
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, getStraightPath, type EdgeProps } from '@xyflow/react'
 
 /**
  * Arista con el rótulo en un punto elegido del trazo (`data.t`, de 0 a 1), no en el
@@ -8,7 +8,10 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyf
  * ahora el rótulo cerca de su origen, donde no hay cargas que tapar.
  */
 export function AristaRotulada({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, markerStart, style, label, data }: EdgeProps) {
-  const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
+  // las cargas van rectas, en abanico desde el constructo, como en los diagramas de los artículos; las demás, curvas
+  const [path] = data?.recta
+    ? getStraightPath({ sourceX, sourceY, targetX, targetY })
+    : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
   const t = typeof data?.t === 'number' ? data.t : 0.5
   const ref = useRef<SVGPathElement>(null)
   const [punto, setPunto] = useState<{ x: number; y: number } | null>(null)
@@ -25,7 +28,7 @@ export function AristaRotulada({ id, sourceX, sourceY, targetX, targetY, sourceP
       <BaseEdge id={id} path={path} markerEnd={markerEnd} markerStart={markerStart} style={style} />
       {label && punto && (
         <EdgeLabelRenderer>
-          <div className="nodrag nopan rotulo-arista" style={{ transform: `translate(-50%, -50%) translate(${punto.x}px, ${punto.y}px)` }}>
+          <div className={`nodrag nopan rotulo-arista ${typeof data?.clase === 'string' ? data.clase : ''}`} style={{ transform: `translate(-50%, -50%) translate(${punto.x}px, ${punto.y}px)` }}>
             {label}
           </div>
         </EdgeLabelRenderer>

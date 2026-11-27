@@ -91,8 +91,8 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 
 .diagrama { height: 420px; border: 1px solid var(--linea); border-radius: 6px; background: #fff; display: flex; flex-direction: column; }
 .diagrama .react-flow { flex: 1; }
-.nodo-latente { border-radius: 50% !important; border: 2px solid var(--acento) !important; background: var(--acento-suave) !important; padding: 14px 8px !important; font-weight: 600; text-align: center; }
-.nodo-observada { border: 1.5px solid #52606d !important; border-radius: 3px !important; background: #fff !important; padding: 6px 4px !important; text-align: center; font-size: 12px; }
+.nodo-latente { border-radius: 50% !important; border: 2.5px solid #17507a !important; background: radial-gradient(ellipse at 50% 30%, #ffffff 0%, #e3eef7 55%, #c9dff0 100%) !important; padding: 20px 10px !important; font-weight: 700; font-size: 14px; letter-spacing: 0.01em; color: #0f2f4a; text-align: center; box-shadow: 0 3px 10px rgba(15, 47, 74, 0.18); }
+.nodo-observada { border: 1.5px solid #5b7083 !important; border-radius: 6px !important; background: linear-gradient(#ffffff, #f4f7fa) !important; padding: 8px 4px !important; text-align: center; font-size: 12.5px; font-weight: 500; color: #1f2933; box-shadow: 0 1px 4px rgba(31, 41, 51, 0.12); }
 
 /* diálogos */
 .modal-fondo { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); display: flex; align-items: center; justify-content: center; z-index: 50; }
@@ -167,10 +167,12 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .lienzo-cabecera .cerrar { margin-left: 0; }
 
 /* rótulo de una arista, colocado en el punto del trazo que decide grafo.ts */
-.rotulo-arista { position: absolute; font-size: 11px; color: #1f2933; background: rgba(255,255,255,0.9); padding: 0 3px; border-radius: 3px; pointer-events: all; }
+.rotulo-arista { position: absolute; font-size: 11.5px; font-variant-numeric: tabular-nums; color: #334e68; background: #fff; padding: 1px 5px; border-radius: 9px; border: 1px solid #d9e2ec; pointer-events: all; }
+.rotulo-arista.estructural { font-size: 13px; font-weight: 700; color: #fff; background: #17507a; border-color: #17507a; padding: 2px 8px; box-shadow: 0 1px 4px rgba(15, 47, 74, 0.25); }
+.rotulo-arista.estructural.no-significativa { color: #52606d; background: #f0f4f8; border-color: #9aa5b1; box-shadow: none; font-weight: 600; }
 
 /* asistente paso a paso del SEM (modo guiado): preguntas a la izquierda, diagrama a la derecha */
-.conmutador-modo { display: flex; border: 1px solid var(--linea); border-radius: 6px; overflow: hidden; }
+.conmutador-modo { display: flex; flex-shrink: 0; border: 1px solid var(--linea); border-radius: 6px; overflow: hidden; }
 .conmutador-modo button { border: none; border-radius: 0; padding: 5px 12px; background: #fff; white-space: nowrap; }
 .conmutador-modo button.activa { background: var(--acento); color: #fff; }
 .lienzo-cuerpo.guiado { grid-template-columns: minmax(430px, 44%) 1fr; }

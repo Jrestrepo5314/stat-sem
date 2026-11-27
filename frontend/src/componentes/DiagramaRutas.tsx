@@ -26,7 +26,7 @@ export default function DiagramaRutas({ grafo }: { grafo: BloqueGrafo }) {
         <Controls showInteractive={false} />
       </ReactFlow>
       <div className="pie-diagrama">
-        <span className="tenue">Los nodos se pueden arrastrar. * = p &lt; 0.05.</span>
+        <span className="tenue">Óvalo: constructo. Rectángulo: pregunta o variable medida. Flecha gruesa: hipótesis (gris y punteada si no es significativa). * = p &lt; 0.05. Los nodos se pueden arrastrar.</span>
         <span className="espacio" />
         <button onClick={() => exportarPNG(lienzo(), 'diagrama_rutas.png')}>Exportar PNG</button>
         <button onClick={() => exportarSVG(lienzo(), 'diagrama_rutas.svg')}>Exportar SVG</button>
