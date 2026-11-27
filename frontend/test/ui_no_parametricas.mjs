@@ -51,7 +51,7 @@ await page.screenshot({ path: `${OUT}/np1_dialogo_mann_whitney.png` })
 await clicTexto('.dialogo-analisis button', 'Aceptar')
 await page.waitForFunction(() => document.querySelectorAll('.salida').length === 1, { timeout: 20000 })
 const mw = await ultima()
-for (const x of ['2012', '1572', '0.12']) if (!mw.replace(/[.,](?=\d{3}\b)/g, '').includes(x) && !mw.includes(x.replace('.', ','))) fallo(`Mann-Whitney no muestra ${x}`)
+for (const x of ['2012', '1572', '0.12']) if (!mw.replace(/[.,](?=\d{3}\b)/g, '').includes(x) && !mw.includes(x)) fallo(`Mann-Whitney no muestra ${x}`)
 if (!/0[.,]247/.test(mw) || !/Sig\. = 0\.248/.test(mw)) fallo('Mann-Whitney no muestra p = 0.247 (y 0.248 con corrección de continuidad)')
 
 // --- Kruskal-Wallis
