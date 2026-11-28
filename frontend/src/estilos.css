@@ -256,3 +256,7 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .guia-analisis { background: #f3f7fb; border: 1px solid var(--linea); border-left: 3px solid var(--acento); border-radius: 6px; padding: 8px 12px; margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; }
 .guia-analisis p { margin: 2px 0; }
 .figura-salida { display: block; max-width: 100%; height: auto; border: 1px solid var(--linea); border-radius: 6px; background: #fff; }
+
+/* calculadoras sin lista de variables (Bayes, Montecarlo) */
+.dialogo-cuerpo.sin-variables { grid-template-columns: 1fr; }
+.texto-largo { width: 100%; box-sizing: border-box; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; line-height: 1.5; padding: 8px 10px; resize: vertical; }

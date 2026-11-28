@@ -134,7 +134,8 @@ def t_pareadas(ds: Dataset, pares: list[list[str]]) -> Salida:
     ])
 
 
-def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc: bool = True, levene_mediana: bool = False) -> Salida:
+def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc: bool = True, levene_mediana: bool = False,
+                    bonferroni: bool = False) -> Salida:
     df = ds.perdidos_como_nan(dependientes + [factor])
     bloques = []
     for v in dependientes:
@@ -195,6 +196,24 @@ def anova_un_factor(ds: Dataset, dependientes: list[str], factor: str, post_hoc:
             bloques.append(tabla(f"Comparaciones múltiples (Tukey HSD) · {etiqueta(ds, v)}",
                                  ["Grupo (I)", "Grupo (J)", "Diferencia de medias (I-J)", "Sig.",
                                   "IC 95 % inferior", "IC 95 % superior", "Diferencia significativa"], filas))
+        if bonferroni and len(grupos) > 2:
+            # pruebas t por pares con el error del ANOVA; la significación se multiplica por el número de comparaciones
+            mse, claves = ss_dentro / gl_d, list(grupos)
+            m = len(claves) * (len(claves) - 1) // 2
+            tb = stats.t.ppf(1 - 0.05 / (2 * m), gl_d)
+            filas = []
+            for i in range(len(claves)):
+                for j in range(i + 1, len(claves)):
+                    a, b = grupos[claves[i]], grupos[claves[j]]
+                    dif = a.mean() - b.mean()
+                    se = math.sqrt(mse * (1 / len(a) + 1 / len(b)))
+                    pb = min(1.0, 2 * stats.t.sf(abs(dif / se), gl_d) * m)
+                    filas.append([etiqueta_valor(ds, factor, claves[i]), etiqueta_valor(ds, factor, claves[j]), dif, se, p_valor(pb),
+                                  dif - tb * se, dif + tb * se, "Sí" if pb < 0.05 else "No"])
+            bloques.append(tabla(f"Comparaciones múltiples (Bonferroni) · {etiqueta(ds, v)}",
+                                 ["Grupo (I)", "Grupo (J)", "Diferencia de medias (I-J)", "Error típ.", "Sig.",
+                                  "IC 95 % inferior", "IC 95 % superior", "Diferencia significativa"], filas,
+                                 notas=[f"La significación de cada par se multiplica por las {m} comparaciones: es más conservador que Tukey."]))
     return Salida(titulo="ANOVA de un factor", procedimiento="anova_un_factor", bloques=bloques)
 
 

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from './pantallaCompleta'
 import { MENUS_ANALIZAR, PROCEDIMIENTOS } from './procedimientos'
+
+/** Bayes y Montecarlo no necesitan una base abierta. El SEM no está en la lista de cuadros: por eso la búsqueda no debe fallar. */
+const esCalculadora = (clave: string) => Boolean(PROCEDIMIENTOS.find((p) => p.clave === clave)?.sinDatos)
 import type { ResumenDataset, Salida, Variable } from './tipos'
 import DialogoAnalisis from './componentes/DialogoAnalisis'
 import LienzoSEM from './componentes/LienzoSEM'
@@ -114,8 +117,9 @@ export default function App() {
   }
 
   const ejecutar = async (procedimiento: string, params: Record<string, unknown>) => {
-    if (!activo) return
-    const s = await api.analizar(activo.id, procedimiento, params)
+    const sinDatos = esCalculadora(procedimiento)
+    if (!activo && !sinDatos) return
+    const s = sinDatos ? await api.calcular(procedimiento, params) : await api.analizar(activo!.id, procedimiento, params)
     s.id = ++contadorSalidas
     s.hora = new Date().toLocaleTimeString('es-CO')
     setSalidas((prev) => [...prev, s])
@@ -185,7 +189,7 @@ export default function App() {
             {MENUS_ANALIZAR.map((grupo) => (
               <div key={grupo} className="menu-grupo">
                 <div className="menu-titulo">{grupo}</div>
-                {PROCEDIMIENTOS.filter((p) => p.menu === grupo).map((p) => item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos))}
+                {PROCEDIMIENTOS.filter((p) => p.menu === grupo).map((p) => item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos && !p.sinDatos))}
               </div>
             ))}
           </>)}
@@ -250,7 +254,7 @@ export default function App() {
       </main>
 
       {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
-      {dialogo && activo && (
+      {dialogo && (activo || esCalculadora(dialogo)) && (
         <DialogoAnalisis clave={dialogo} variables={variables} onCerrar={() => setDialogo(null)}
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}

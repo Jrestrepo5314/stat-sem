@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from .almacen import almacen
 from . import diccionario as dic
-from .analisis import PROCEDIMIENTOS
+from .analisis import CALCULADORAS, PROCEDIMIENTOS
 from .io_datos import a_json_seguro, escribir_csv, escribir_sav, leer_archivo
 from .modelos import EdicionCelda, PaginaFilas, ResumenDataset, Salida, Variable
 
@@ -369,3 +369,18 @@ def analizar(id: str, procedimiento: str, parametros: dict[str, Any], cliente: s
         raise
     except (KeyError, ValueError, TypeError) as e:
         raise HTTPException(400, f"No se pudo ejecutar el análisis: {e}")
+
+
+@router.post("/calculadoras/{procedimiento}", response_model=Salida)
+def calcular(procedimiento: str, parametros: dict[str, Any], cliente: str = Cliente):
+    """Bayes y Montecarlo: análisis que no necesitan una base de datos abierta."""
+    fn = CALCULADORAS.get(procedimiento)
+    if fn is None:
+        raise HTTPException(404, f"Calculadora desconocida: {procedimiento}")
+    extra = set(parametros) - set(inspect.signature(fn).parameters)
+    if extra:
+        raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
+    try:
+        return fn(**parametros)
+    except (KeyError, ValueError, TypeError) as e:
+        raise HTTPException(400, f"No se pudo ejecutar el cálculo: {e}")

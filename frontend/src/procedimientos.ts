@@ -2,7 +2,7 @@
 // El componente DialogoAnalisis dibuja los campos a partir de esto y arma los parámetros
 // con las mismas claves que esperan las funciones de backend/app/analisis.
 
-export type TipoCampo = 'variables' | 'variable' | 'numero' | 'texto' | 'select' | 'check' | 'checks' | 'pares'
+export type TipoCampo = 'variables' | 'variable' | 'numero' | 'texto' | 'textolargo' | 'select' | 'check' | 'checks' | 'pares'
 
 export interface Campo {
   clave: string
@@ -13,6 +13,7 @@ export interface Campo {
   opciones?: { valor: string; etiqueta: string }[]
   porDefecto?: unknown
   ayuda?: string
+  filas?: number                // alto de un campo de texto largo
 }
 
 /** Lo que el cuadro de diálogo le explica al usuario antes de que elija variables. */
@@ -29,6 +30,7 @@ export interface Procedimiento {
   menu: string
   campos: Campo[]
   guia?: Guia
+  sinDatos?: boolean            // calculadora: se puede usar sin una base de datos abierta
 }
 
 export const PROCEDIMIENTOS: Procedimiento[] = [
@@ -58,6 +60,21 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'tipos', etiqueta: 'Gráficos', tipo: 'checks', porDefecto: ['histograma', 'caja', 'qq'],
         opciones: [{ valor: 'histograma', etiqueta: 'Histograma con curva normal' }, { valor: 'caja', etiqueta: 'Diagrama de caja' }, { valor: 'qq', etiqueta: 'Q-Q normal' }] },
       { clave: 'factor', etiqueta: 'Factor para comparar cajas (opcional)', tipo: 'variable' },
+    ],
+  },
+  {
+    clave: 'barras', titulo: 'Gráfico de barras', menu: 'Estadísticos descriptivos',
+    guia: { para: 'Ver cuántos casos hay en cada categoría.', como: 'Una variable categórica u ordinal (sector, tamaño, sí/no).', ejemplo: 'sector económico.', lectura: 'Cada barra lleva su número de casos y su porcentaje.' },
+    campos: [
+      { clave: 'variable', etiqueta: 'Variable', tipo: 'variable', requerido: true },
+    ],
+  },
+  {
+    clave: 'dispersion', titulo: 'Diagrama de dispersión', menu: 'Estadísticos descriptivos',
+    guia: { para: 'Ver la relación entre dos variables numéricas antes de calcular una correlación o una regresión.', como: 'La variable que explica en el eje X y la explicada en el eje Y.', ejemplo: 'empleados en X y ventas en Y.', lectura: 'Si la nube sube o baja siguiendo la recta, hay relación lineal. Una curva o un punto muy apartado avisan de que la correlación puede engañar.' },
+    campos: [
+      { clave: 'x', etiqueta: 'Eje X (la que explica)', tipo: 'variable', requerido: true, numerica: true },
+      { clave: 'y', etiqueta: 'Eje Y (la explicada)', tipo: 'variable', requerido: true, numerica: true },
     ],
   },
   {
@@ -97,12 +114,21 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     campos: [{ clave: 'pares', etiqueta: 'Variables emparejadas', tipo: 'pares', requerido: true, numerica: true }],
   },
   {
+    clave: 'medias_por_grupo', titulo: 'Medias por grupos', menu: 'Comparar medias',
+    guia: { para: 'Resumir una variable numérica dentro de cada grupo: media, mediana, desviación, mínimo y máximo.', como: 'La variable numérica en dependientes y la variable de grupos en factor.', ejemplo: 'ventas por sector económico.', lectura: 'Eta cuadrado dice cuánto de la variación se explica por el grupo. Para saber qué grupos difieren entre sí use el ANOVA de un factor.' },
+    campos: [
+      { clave: 'dependientes', etiqueta: 'Lista de dependientes', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'factor', etiqueta: 'Variable de agrupación', tipo: 'variable', requerido: true },
+    ],
+  },
+  {
     clave: 'anova_un_factor', titulo: 'ANOVA de un factor', menu: 'Comparar medias',
     guia: { para: 'Comparar el promedio de una variable numérica entre tres o más grupos.', como: 'La variable numérica en dependientes y la variable de grupos en factor.', ejemplo: 'madurez digital por tamaño de la empresa (micro, pequeña, mediana).', lectura: 'Si la Sig. del ANOVA es menor que 0,05, al menos un grupo difiere: la tabla de Tukey dice cuáles. Eta cuadrado mide el tamaño del efecto.' },
     campos: [
       { clave: 'dependientes', etiqueta: 'Lista de dependientes', tipo: 'variables', requerido: true, numerica: true },
       { clave: 'factor', etiqueta: 'Factor', tipo: 'variable', requerido: true },
       { clave: 'post_hoc', etiqueta: 'Comparaciones post hoc (Tukey HSD)', tipo: 'check', porDefecto: true },
+      { clave: 'bonferroni', etiqueta: 'Comparaciones post hoc de Bonferroni', tipo: 'check', porDefecto: false },
       { clave: 'levene_mediana', etiqueta: 'Levene también centrado en la mediana (Brown-Forsythe)', tipo: 'check', porDefecto: false,
         ayuda: 'Más robusto si la variable es asimétrica; es el que calcula R' },
     ],
@@ -152,12 +178,48 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     campos: [{ clave: 'pares', etiqueta: 'Variables emparejadas', tipo: 'pares', requerido: true, numerica: true }],
   },
   {
+    clave: 'friedman', titulo: 'Friedman (tres o más mediciones relacionadas)', menu: 'Pruebas no paramétricas',
+    guia: { para: 'Comparar tres o más mediciones de los mismos casos cuando no se puede suponer normalidad.', como: 'Tres o más variables medidas en la misma escala (por ejemplo, tres momentos).', ejemplo: 'satisfacción al inicio, a los tres meses y a los seis.', lectura: 'Sig. menor que 0.05: al menos una medición difiere. El rango promedio más alto señala la medición con valores mayores.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables (mediciones)', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'mcnemar', titulo: 'McNemar (dos mediciones de sí o no)', menu: 'Pruebas no paramétricas',
+    guia: { para: 'Saber si cambió una proporción entre dos mediciones de los mismos casos.', como: 'Dos variables con los mismos dos valores (por ejemplo, 0 y 1), medidas antes y después.', ejemplo: '¿usa pagos digitales? antes y después de una capacitación.', lectura: 'Solo cuentan los casos que cambiaron. Sig. menor que 0.05: la proporción cambió.' },
+    campos: [
+      { clave: 'pares', etiqueta: 'Variables emparejadas', tipo: 'pares', requerido: true },
+    ],
+  },
+  {
+    clave: 'chi_bondad', titulo: 'Chi-cuadrado de bondad de ajuste', menu: 'Pruebas no paramétricas',
+    guia: { para: 'Saber si las categorías de una variable son igual de frecuentes.', como: 'Una variable categórica.', ejemplo: '¿los clientes se reparten por igual entre los cuatro sectores?', lectura: 'Sig. menor que 0.05: las frecuencias no son iguales. El residual dice qué categoría sobra o falta.' },
+    campos: [
+      { clave: 'variable', etiqueta: 'Variable', tipo: 'variable', requerido: true },
+    ],
+  },
+  {
+    clave: 'ks_una_muestra', titulo: 'Kolmogorov-Smirnov (normalidad)', menu: 'Pruebas no paramétricas',
+    guia: { para: 'Comprobar si una variable numérica sigue una distribución normal.', como: 'Una o varias variables numéricas.', ejemplo: 'ventas y su logaritmo.', lectura: 'Sig. menor que 0.05: la variable no es normal. Con menos de 50 casos lea Shapiro-Wilk.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
     clave: 'correlaciones', titulo: 'Correlaciones bivariadas', menu: 'Correlaciones',
     guia: { para: 'Medir qué tan relacionadas están dos o más variables numéricas.', como: 'Dos o más variables. Pearson para variables normales; Spearman o Kendall para ordinales o asimétricas.', ejemplo: 'empleados, ventas y madurez digital.', lectura: 'El coeficiente va de −1 a 1: cerca de 0 no hay relación lineal. Una correlación no prueba que una variable cause la otra.' },
     campos: [
       { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
       { clave: 'metodo', etiqueta: 'Coeficiente', tipo: 'select', porDefecto: 'pearson',
         opciones: [{ valor: 'pearson', etiqueta: 'Pearson' }, { valor: 'spearman', etiqueta: 'Spearman' }, { valor: 'kendall', etiqueta: 'Tau-b de Kendall' }] },
+    ],
+  },
+  {
+    clave: 'correlaciones_parciales', titulo: 'Correlaciones parciales', menu: 'Correlaciones',
+    guia: { para: 'Medir la relación entre dos variables quitando el efecto de una tercera.', como: 'Las variables que quiere relacionar y, aparte, las que quiere controlar.', ejemplo: 'ventas y madurez digital, controlando por el número de empleados.', lectura: 'Compare la parcial con la de orden cero: si la relación cae al controlar, se debía a la variable de control.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'controles', etiqueta: 'Controlando por', tipo: 'variables', requerido: true, numerica: true },
     ],
   },
   {
@@ -168,9 +230,79 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
     ],
   },
+  {
+    clave: 'regresion_logistica', titulo: 'Regresión logística binaria', menu: 'Regresión',
+    guia: { para: 'Explicar un resultado de sí o no (compra o no compra, obtuvo crédito o no) a partir de otras variables.', como: 'En dependiente, una variable con dos valores. En independientes, las variables numéricas que la explican.', ejemplo: '¿obtuvo crédito? explicada por madurez digital y años de operación.', lectura: 'Exp(B) mayor que 1: la variable aumenta la probabilidad del resultado; menor que 1, la reduce. La tabla de clasificación dice cuántos casos acierta el modelo.' },
+    campos: [
+      { clave: 'dependiente', etiqueta: 'Dependiente (dos valores)', tipo: 'variable', requerido: true },
+      { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'fiabilidad', titulo: 'Análisis de fiabilidad (alfa de Cronbach)', menu: 'Escala',
+    guia: { para: 'Comprobar si las preguntas de una escala miden lo mismo de forma consistente.', como: 'Todos los ítems de UNA escala o dimensión (no mezcle escalas distintas).', ejemplo: 'las tres preguntas de clima laboral.', lectura: 'Alfa de 0.70 o más es aceptable. «Alfa si se elimina el ítem» muestra qué pregunta le resta consistencia a la escala.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Ítems de la escala', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'factorial_exploratorio', titulo: 'Análisis factorial exploratorio', menu: 'Reducción de dimensiones',
+    guia: { para: 'Descubrir qué preguntas van juntas y cuántas dimensiones hay detrás de un cuestionario.', como: 'Todas las preguntas del cuestionario (numéricas o de escala). Deje el número de factores en 0 para que lo decida el criterio de Kaiser.', ejemplo: 'las nueve preguntas de clima, compromiso y desempeño.', lectura: 'Mire primero KMO (0.70 o más) y Bartlett (Sig. menor que 0.05). En la matriz rotada, cada pregunta pertenece al componente donde carga 0.50 o más.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'n_factores', etiqueta: 'Número de factores (0 = autovalor mayor que 1)', tipo: 'numero', porDefecto: 0 },
+      { clave: 'rotacion', etiqueta: 'Rotación', tipo: 'select', porDefecto: 'varimax', opciones: [{ valor: 'varimax', etiqueta: 'Varimax' }, { valor: 'ninguna', etiqueta: 'Sin rotación' }] },
+    ],
+  },
+  {
+    clave: 'conglomerados_k_medias', titulo: 'Conglomerados de K-medias', menu: 'Clasificar',
+    guia: { para: 'Formar grupos de casos parecidos entre sí (segmentos de clientes, tipos de empresas).', como: 'Las variables numéricas con que quiere agrupar y cuántos grupos quiere.', ejemplo: 'empresas agrupadas por ventas, empleados y madurez digital, en 3 grupos.', lectura: 'Los centros describen cada grupo. El método del codo ayuda a decidir cuántos grupos conviene.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'k', etiqueta: 'Número de conglomerados (2 a 10)', tipo: 'numero', porDefecto: 3 },
+      { clave: 'estandarizar', etiqueta: 'Tipificar las variables antes de agrupar', tipo: 'check', porDefecto: true, ayuda: 'Déjelo marcado si las variables están en escalas distintas (pesos y años, por ejemplo)' },
+    ],
+  },
+  {
+    clave: 'conglomerados_jerarquico', titulo: 'Conglomerados jerárquicos (dendrograma)', menu: 'Clasificar',
+    guia: { para: 'Ver cómo se van uniendo los casos en grupos, sin decidir antes cuántos hay. Para bases de hasta 400 casos.', como: 'Las variables numéricas con que quiere agrupar.', ejemplo: 'municipios agrupados por sus indicadores sociales.', lectura: 'En el dendrograma, un tramo vertical largo antes de una unión indica grupos bien diferenciados. La app sugiere el corte del salto más grande.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'metodo', etiqueta: 'Método', tipo: 'select', porDefecto: 'ward', opciones: [{ valor: 'ward', etiqueta: 'Ward' }, { valor: 'average', etiqueta: 'Vinculación promedio' }, { valor: 'complete', etiqueta: 'Vecino más lejano' }, { valor: 'single', etiqueta: 'Vecino más próximo' }] },
+      { clave: 'estandarizar', etiqueta: 'Tipificar las variables antes de agrupar', tipo: 'check', porDefecto: true },
+    ],
+  },
+  {
+    clave: 'bayes_prueba', titulo: 'Teorema de Bayes: una prueba o señal', menu: 'Bayes y simulación', sinDatos: true,
+    guia: { para: 'Calcular cuánto cambia una probabilidad al conocer el resultado de una prueba, un filtro o una alarma.', como: 'Tres porcentajes: qué tan frecuente es la condición, cuántos casos reales detecta la prueba y cuántos sanos descarta bien.', ejemplo: 'una enfermedad que tiene el 1 % de la población y una prueba con 90 % de sensibilidad y 90 % de especificidad.', lectura: 'La probabilidad posterior suele ser mucho menor de lo que se intuye cuando la condición es poco frecuente. La tabla de frecuencias naturales lo muestra con personas, no con fórmulas.' },
+    campos: [
+      { clave: 'prevalencia', etiqueta: 'Probabilidad previa o prevalencia (%)', tipo: 'numero', porDefecto: 1 },
+      { clave: 'sensibilidad', etiqueta: 'Sensibilidad: positivos entre quienes SÍ tienen la condición (%)', tipo: 'numero', porDefecto: 90 },
+      { clave: 'especificidad', etiqueta: 'Especificidad: negativos entre quienes NO la tienen (%)', tipo: 'numero', porDefecto: 90 },
+      { clave: 'poblacion', etiqueta: 'Población de referencia para el ejemplo', tipo: 'numero', porDefecto: 10000 },
+    ],
+  },
+  {
+    clave: 'bayes_hipotesis', titulo: 'Teorema de Bayes: varias hipótesis', menu: 'Bayes y simulación', sinDatos: true,
+    guia: { para: 'Repartir la probabilidad entre varias explicaciones posibles después de observar una evidencia.', como: 'Una hipótesis por línea, con tres datos separados por punto y coma: nombre; probabilidad previa (%); probabilidad de la evidencia si esa hipótesis es cierta (%).', ejemplo: 'tres proveedores con 50 %, 30 % y 20 % de las piezas y 2 %, 3 % y 5 % de defectuosas: ¿de quién es la pieza defectuosa?', lectura: 'La posterior dice cuánto creer en cada hipótesis después de la evidencia. Las previas deben sumar 100 %.' },
+    campos: [
+      { clave: 'hipotesis', etiqueta: 'Hipótesis (nombre; previa %; probabilidad de la evidencia %)', tipo: 'textolargo', filas: 6, porDefecto: 'Proveedor A; 50; 2\nProveedor B; 30; 3\nProveedor C; 20; 5' },
+    ],
+  },
+  {
+    clave: 'montecarlo', titulo: 'Simulación de Montecarlo', menu: 'Bayes y simulación', sinDatos: true,
+    guia: { para: 'Calcular un resultado cuando varios de sus datos son inciertos: en vez de un solo número, obtiene el rango de lo que puede pasar y su probabilidad.', como: 'Una línea por variable: nombre = distribución o fórmula. La última línea es el resultado. Distribuciones: normal(media, desviación), triangular(mínimo, más probable, máximo), uniforme(mínimo, máximo), pert(mínimo, más probable, máximo), lognormal(media, desviación), poisson(eventos esperados), bernoulli(probabilidad). También puede usar + − * / ^, min, max, abs, raiz y si(condición, a, b).', ejemplo: 'el que viene escrito: la utilidad de un negocio con ventas, precio y costo inciertos.', lectura: 'Los percentiles 5 y 95 dan el rango donde cae el 90 % de los escenarios. El tornado muestra qué variable mueve más el resultado.' },
+    campos: [
+      { clave: 'modelo', etiqueta: 'Modelo (una variable por línea; la última es el resultado)', tipo: 'textolargo', filas: 9, porDefecto: 'ventas = normal(1000, 150)\nprecio = triangular(8, 10, 13)\ncosto_unitario = uniforme(4, 6)\ncosto_fijo = 3000\nutilidad = ventas * (precio - costo_unitario) - costo_fijo' },
+      { clave: 'iteraciones', etiqueta: 'Iteraciones', tipo: 'numero', porDefecto: 10000 },
+      { clave: 'semilla', etiqueta: 'Semilla (para repetir exactamente la misma simulación)', tipo: 'numero', porDefecto: 2026 },
+      { clave: 'umbral', etiqueta: 'Valor de referencia para calcular el riesgo (opcional)', tipo: 'texto', requerido: false, ayuda: 'Por ejemplo 0, o la meta de utilidad' },
+    ],
+  },
 ]
 
-export const MENUS_ANALIZAR = ['Estadísticos descriptivos', 'Comparar medias', 'Pruebas no paramétricas', 'Correlaciones', 'Regresión']
+export const MENUS_ANALIZAR = ['Estadísticos descriptivos', 'Comparar medias', 'Pruebas no paramétricas', 'Correlaciones', 'Regresión',
+  'Escala', 'Reducción de dimensiones', 'Clasificar', 'Bayes y simulación']
 
 export function procedimiento(clave: string): Procedimiento {
   const p = PROCEDIMIENTOS.find((x) => x.clave === clave)

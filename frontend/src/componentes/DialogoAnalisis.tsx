@@ -11,12 +11,18 @@ interface Props {
 
 type Valores = Record<string, unknown>
 
+/** 10,000 es diez mil (coma de miles); 0,5 se entiende como 0.5 por si alguien escribe la coma decimal. */
+function aNumero(v: unknown): number {
+  const t = String(v ?? '').trim()
+  return Number(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.'))
+}
+
 function valoresIniciales(campos: Campo[]): Valores {
   const v: Valores = {}
   for (const c of campos) {
     if (c.tipo === 'variables' || c.tipo === 'pares' || c.tipo === 'checks') v[c.clave] = c.porDefecto ?? []
     else if (c.tipo === 'variable') v[c.clave] = null
-    else v[c.clave] = c.porDefecto ?? (c.tipo === 'check' ? false : '')
+    else v[c.clave] = c.porDefecto ?? (c.tipo === 'check' ? false : '')   // texto, textolargo, numero y select
   }
   return v
 }
@@ -42,6 +48,8 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
   }, [valores, proc])
 
   const disponibles = variables.filter((v) => !usadas.has(v.nombre))
+  // las calculadoras (Bayes, Montecarlo) no eligen variables: el cuadro ocupa todo el ancho
+  const usaVariables = proc.campos.some((c) => c.tipo === 'variables' || c.tipo === 'variable' || c.tipo === 'pares')
 
   const pasar = (c: Campo) => {
     let candidatas = marcadas.filter((m) => !usadas.has(m))
@@ -82,7 +90,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
       if (!c.requerido) continue
       if ((c.tipo === 'variables' || c.tipo === 'pares') && !(v as unknown[]).length) return `Falta: ${c.etiqueta}`
       if (c.tipo === 'variable' && !v) return `Falta: ${c.etiqueta}`
-      if ((c.tipo === 'texto' || c.tipo === 'numero') && (v === '' || v === null)) return `Falta: ${c.etiqueta}`
+      if ((c.tipo === 'texto' || c.tipo === 'numero' || c.tipo === 'textolargo') && (v === '' || v === null)) return `Falta: ${c.etiqueta}`
     }
     return null
   }
@@ -93,7 +101,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
     const params: Valores = {}
     for (const c of proc.campos) {
       const v = valores[c.clave]
-      if (c.tipo === 'numero') params[c.clave] = Number(String(v).replace(',', '.'))
+      if (c.tipo === 'numero') params[c.clave] = aNumero(v)
       else if (c.tipo === 'variable' && !v) continue
       else params[c.clave] = v
     }
@@ -115,8 +123,8 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
             {proc.guia.lectura && <p><b>Cómo leerlo.</b> {proc.guia.lectura}</p>}
           </div>
         )}
-        <div className="dialogo-cuerpo">
-          <div className="lista-disponibles">
+        <div className={`dialogo-cuerpo ${usaVariables ? '' : 'sin-variables'}`}>
+          {usaVariables && <div className="lista-disponibles">
             <div className="titulo-lista">Variables</div>
             <ul>
               {disponibles.map((v) => (
@@ -131,7 +139,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
               ))}
             </ul>
             <div className="tenue">Ctrl+clic para marcar varias</div>
-          </div>
+          </div>}
           <div className="campos-destino">
             {proc.campos.map((c) => (
               <div key={c.clave} className="campo">
@@ -172,6 +180,10 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
                 )}
                 {c.tipo === 'texto' && (
                   <input type="text" value={String(valores[c.clave] ?? '')} onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })} style={{ width: 160 }} title={c.ayuda} />
+                )}
+                {c.tipo === 'textolargo' && (
+                  <textarea className="texto-largo" rows={c.filas ?? 8} spellCheck={false} value={String(valores[c.clave] ?? '')}
+                    onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })} />
                 )}
                 {c.tipo === 'select' && (
                   <select value={String(valores[c.clave])} onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })}>

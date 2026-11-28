@@ -5,7 +5,11 @@ from .medias import anova_un_factor, t_independientes, t_pareadas, t_una_muestra
 from .medias_extra import anova_dos_factores, proporcion_una_muestra
 from .no_parametricas import kruskal_wallis, mann_whitney, wilcoxon
 from .relaciones import correlaciones, regresion_lineal
+from .calculadoras import bayes_hipotesis, bayes_prueba, montecarlo
+from .multivariante import conglomerados_jerarquico, conglomerados_k_medias, factorial_exploratorio
 from .sem import ajustar_sem
+from .spss_extra import (barras, chi_bondad, correlaciones_parciales, dispersion, fiabilidad, friedman, ks_una_muestra,
+                         mcnemar, medias_por_grupo, regresion_logistica)
 
 PROCEDIMIENTOS = {
     "frecuencias": frecuencias,
@@ -25,4 +29,24 @@ PROCEDIMIENTOS = {
     "correlaciones": correlaciones,
     "regresion_lineal": regresion_lineal,
     "sem": ajustar_sem,
+    "medias_por_grupo": medias_por_grupo,
+    "correlaciones_parciales": correlaciones_parciales,
+    "regresion_logistica": regresion_logistica,
+    "fiabilidad": fiabilidad,
+    "friedman": friedman,
+    "ks_una_muestra": ks_una_muestra,
+    "chi_bondad": chi_bondad,
+    "mcnemar": mcnemar,
+    "dispersion": dispersion,
+    "barras": barras,
+    "factorial_exploratorio": factorial_exploratorio,
+    "conglomerados_k_medias": conglomerados_k_medias,
+    "conglomerados_jerarquico": conglomerados_jerarquico,
+}
+
+# Calculadoras: no usan una base de datos, solo los valores que escribe el usuario.
+CALCULADORAS = {
+    "bayes_prueba": bayes_prueba,
+    "bayes_hipotesis": bayes_hipotesis,
+    "montecarlo": montecarlo,
 }

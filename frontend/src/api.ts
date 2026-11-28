@@ -69,6 +69,10 @@ export const api = {
   analizar: (id: string, procedimiento: string, parametros: Record<string, unknown>) =>
     pedir<Salida>(`/datasets/${id}/analisis/${procedimiento}`, json(parametros)),
 
+  /** Bayes y Montecarlo: no usan una base de datos abierta. */
+  calcular: (procedimiento: string, parametros: Record<string, unknown>) =>
+    pedir<Salida>(`/calculadoras/${procedimiento}`, json(parametros)),
+
   urlExportar: (id: string, formato: 'sav' | 'csv') =>
     `${BASE}/datasets/${id}/exportar?formato=${formato}&cliente=${encodeURIComponent(CLIENTE)}`,
 }
