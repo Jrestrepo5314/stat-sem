@@ -49,7 +49,9 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
 
   const disponibles = variables.filter((v) => !usadas.has(v.nombre))
   // las calculadoras (Bayes, Montecarlo) no eligen variables: el cuadro ocupa todo el ancho
-  const usaVariables = proc.campos.some((c) => c.tipo === 'variables' || c.tipo === 'variable' || c.tipo === 'pares')
+  const usaVariables = Boolean(proc.transforma) || proc.campos.some((c) => c.tipo === 'variables' || c.tipo === 'variable' || c.tipo === 'pares')
+  // en una fórmula, un clic en la variable escribe su nombre al final del texto
+  const campoFormula = proc.campos.find((c) => c.tipo === 'textolargo' && (c.clave === 'formula' || c.clave === 'condicion'))
 
   const pasar = (c: Campo) => {
     let candidatas = marcadas.filter((m) => !usadas.has(m))
@@ -131,6 +133,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
                 <li key={v.nombre} className={marcadas.includes(v.nombre) ? 'marcada' : ''}
                   title={v.etiqueta}
                   onClick={(e) => {
+                    if (campoFormula) { const t = String(valores[campoFormula.clave] ?? ''); setValores({ ...valores, [campoFormula.clave]: t + (t && !/[\s(,]$/.test(t) ? ' ' : '') + v.nombre }); return }
                     if (e.ctrlKey || e.metaKey) setMarcadas((m) => (m.includes(v.nombre) ? m.filter((x) => x !== v.nombre) : [...m, v.nombre]))
                     else setMarcadas([v.nombre])
                   }}>
@@ -138,7 +141,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
                 </li>
               ))}
             </ul>
-            <div className="tenue">Ctrl+clic para marcar varias</div>
+            <div className="tenue">{campoFormula ? 'Clic en una variable para escribir su nombre en la fórmula' : 'Ctrl+clic para marcar varias'}</div>
           </div>}
           <div className="campos-destino">
             {proc.campos.map((c) => (

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from './pantallaCompleta'
-import { MENUS_ANALIZAR, PROCEDIMIENTOS } from './procedimientos'
+import { PROCEDIMIENTOS } from './procedimientos'
+import MenuAnalizar from './componentes/MenuAnalizar'
 
 /** Bayes y Montecarlo no necesitan una base abierta. El SEM no está en la lista de cuadros: por eso la búsqueda no debe fallar. */
 const esCalculadora = (clave: string) => Boolean(PROCEDIMIENTOS.find((p) => p.clave === clave)?.sinDatos)
+const esTransformacion = (clave: string) => Boolean(PROCEDIMIENTOS.find((p) => p.clave === clave)?.transforma)
 import type { ResumenDataset, Salida, Variable } from './tipos'
 import DialogoAnalisis from './componentes/DialogoAnalisis'
 import LienzoSEM from './componentes/LienzoSEM'
@@ -119,7 +121,13 @@ export default function App() {
   const ejecutar = async (procedimiento: string, params: Record<string, unknown>) => {
     const sinDatos = esCalculadora(procedimiento)
     if (!activo && !sinDatos) return
-    const s = sinDatos ? await api.calcular(procedimiento, params) : await api.analizar(activo!.id, procedimiento, params)
+    let s: Salida
+    if (esTransformacion(procedimiento)) {
+      // la base cambió (o hay una nueva con la selección): se vuelve a leer y se muestra
+      const r = await api.transformar(activo!.id, procedimiento, params)
+      s = r.salida
+      await cargarLista(); await abrirDataset(r.dataset_id); setPestana('datos')
+    } else s = sinDatos ? await api.calcular(procedimiento, params) : await api.analizar(activo!.id, procedimiento, params)
     s.id = ++contadorSalidas
     s.hora = new Date().toLocaleTimeString('es-CO')
     setSalidas((prev) => [...prev, s])
@@ -154,10 +162,10 @@ export default function App() {
     setAnchoResultados(Math.min(75, Math.max(20, pct)))
   }
 
-  const menu = (nombre: string, contenido: React.ReactNode) => (
+  const menu = (nombre: string, contenido: React.ReactNode, clase = '') => (
     <div className="menu" onMouseLeave={() => setMenuAbierto(null)}>
       <button className={menuAbierto === nombre ? 'abierto' : ''} onClick={() => setMenuAbierto(menuAbierto === nombre ? null : nombre)}>{nombre}</button>
-      {menuAbierto === nombre && <div className="menu-lista" onClick={() => setMenuAbierto(null)}>{contenido}</div>}
+      {menuAbierto === nombre && <div className={`menu-lista ${clase}`} onClick={() => setMenuAbierto(null)}>{contenido}</div>}
     </div>
   )
   const item = (texto: string, fn: () => void, deshabilitado = false) => (
@@ -181,18 +189,15 @@ export default function App() {
             {item('Cerrar conjunto de datos', cerrar, !hayDatos)}
           </>)}
           {menu('Datos', <>
+            <div className="menu-grupo">
+              <div className="menu-titulo">Transformar</div>
+              {PROCEDIMIENTOS.filter((p) => p.transforma).map((p) => item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos))}
+            </div>
             {item('Insertar caso', insertarFila, !hayDatos)}
             {item('Eliminar caso seleccionado', borrarFila, !hayDatos || filaActiva === null)}
             {item(conEtiquetas ? 'Mostrar valores' : 'Mostrar etiquetas de valor', () => setConEtiquetas(!conEtiquetas), !hayDatos)}
           </>)}
-          {menu('Analizar', <>
-            {MENUS_ANALIZAR.map((grupo) => (
-              <div key={grupo} className="menu-grupo">
-                <div className="menu-titulo">{grupo}</div>
-                {PROCEDIMIENTOS.filter((p) => p.menu === grupo).map((p) => item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos && !p.sinDatos))}
-              </div>
-            ))}
-          </>)}
+          {menu('Analizar', <MenuAnalizar hayDatos={hayDatos} onElegir={(c) => { setDialogo(c); setMenuAbierto(null) }} />, 'ancho')}
           {menu('SEM', <>
             {item('Construir un modelo (asistente paso a paso)…', () => setLienzoSEM(true), !hayDatos)}
             {item('Ejemplo guiado: clima → compromiso → desempeño', () => abrirEjemplo('encuesta_demo', true))}

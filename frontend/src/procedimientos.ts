@@ -31,6 +31,7 @@ export interface Procedimiento {
   campos: Campo[]
   guia?: Guia
   sinDatos?: boolean            // calculadora: se puede usar sin una base de datos abierta
+  transforma?: boolean          // cambia la base (menú Datos), no produce un análisis
 }
 
 export const PROCEDIMIENTOS: Procedimiento[] = [
@@ -297,6 +298,39 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'iteraciones', etiqueta: 'Iteraciones', tipo: 'numero', porDefecto: 10000 },
       { clave: 'semilla', etiqueta: 'Semilla (para repetir exactamente la misma simulación)', tipo: 'numero', porDefecto: 2026 },
       { clave: 'umbral', etiqueta: 'Valor de referencia para calcular el riesgo (opcional)', tipo: 'texto', requerido: false, ayuda: 'Por ejemplo 0, o la meta de utilidad' },
+    ],
+  },
+  {
+    clave: 'calcular_variable', titulo: 'Calcular variable', menu: 'Transformar', transforma: true,
+    guia: { para: 'Crear una variable nueva a partir de otras: un promedio de ítems, un logaritmo, una razón.', como: 'El nombre de la variable nueva (sin espacios) y la fórmula con los nombres de las variables tal como aparecen en la lista. Funciones: ln, raiz, abs, exp, redondear, min, max, media, suma y si(condición, a, b).', ejemplo: 'clima = media(cli1, cli2, cli3)   ·   ln_ventas = ln(ventas)   ·   productividad = ventas / empleados', lectura: 'La variable queda al final de la Vista de datos. Un caso queda sin dato si le falta alguna variable de la fórmula, salvo con media(...), que promedia las que haya.' },
+    campos: [
+      { clave: 'nombre', etiqueta: 'Nombre de la variable nueva', tipo: 'texto', requerido: true, ayuda: 'Sin espacios ni tildes, por ejemplo: clima' },
+      { clave: 'formula', etiqueta: 'Fórmula', tipo: 'textolargo', filas: 3, requerido: true },
+      { clave: 'etiqueta_variable', etiqueta: 'Etiqueta (opcional)', tipo: 'texto', ayuda: 'Texto que describe la variable' },
+    ],
+  },
+  {
+    clave: 'recodificar', titulo: 'Recodificar en distinta variable', menu: 'Transformar', transforma: true,
+    guia: { para: 'Agrupar los valores de una variable en categorías nuevas, sin tocar la original.', como: 'La variable y una regla por línea: valores = valor nuevo y, si quiere, su etiqueta. A la izquierda puede ir un valor, varios separados por comas, un rango (1 a 3, min a 3, 4 a max) u «otros».', ejemplo: 'min a 10 = 1 Micro   ·   11 a 50 = 2 Pequeña   ·   51 a max = 3 Mediana', lectura: 'La salida dice cuántos casos cayeron en cada regla. Los valores que ninguna regla cubre quedan sin dato.' },
+    campos: [
+      { clave: 'variable', etiqueta: 'Variable que se recodifica', tipo: 'variable', requerido: true, numerica: true },
+      { clave: 'reglas', etiqueta: 'Reglas (una por línea)', tipo: 'textolargo', filas: 5, requerido: true, porDefecto: 'min a 3 = 1 Bajo\n4 a max = 2 Alto' },
+      { clave: 'nombre_nuevo', etiqueta: 'Nombre de la variable nueva (opcional)', tipo: 'texto', ayuda: 'Si lo deja vacío se llama como la original más _r' },
+    ],
+  },
+  {
+    clave: 'ordenar_casos', titulo: 'Ordenar casos', menu: 'Transformar', transforma: true,
+    guia: { para: 'Poner los casos en orden según una o varias variables.', como: 'Las variables por las que se ordena, en orden de importancia.', ejemplo: 'por sector y, dentro de cada sector, por ventas.', lectura: 'Cambia el orden de las filas en la Vista de datos; no cambia ningún resultado estadístico.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Ordenar por', tipo: 'variables', requerido: true },
+      { clave: 'descendente', etiqueta: 'De mayor a menor', tipo: 'check', porDefecto: false },
+    ],
+  },
+  {
+    clave: 'seleccionar_casos', titulo: 'Seleccionar casos', menu: 'Transformar', transforma: true,
+    guia: { para: 'Trabajar solo con una parte de los casos: un sector, un rango de edad, quienes cumplen una condición.', como: 'Una condición con los nombres de las variables. Para comparar use == (dos signos igual), !=, >, >=, < o <=. Para unir condiciones, y(a, b) u o(a, b).', ejemplo: 'sector == 2   ·   ventas > 50   ·   y(tamano == 1, vende_en_linea == 1)', lectura: 'Se abre una base NUEVA con los casos que cumplen; la original no se borra y sigue en la lista de conjuntos abiertos (arriba a la derecha).' },
+    campos: [
+      { clave: 'condicion', etiqueta: 'Condición', tipo: 'textolargo', filas: 2, requerido: true },
     ],
   },
 ]

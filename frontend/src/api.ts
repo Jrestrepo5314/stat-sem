@@ -69,6 +69,10 @@ export const api = {
   analizar: (id: string, procedimiento: string, parametros: Record<string, unknown>) =>
     pedir<Salida>(`/datasets/${id}/analisis/${procedimiento}`, json(parametros)),
 
+  /** Calcular, recodificar, ordenar o seleccionar casos: devuelve la salida y la base que hay que mostrar. */
+  transformar: (id: string, accion: string, parametros: Record<string, unknown>) =>
+    pedir<{ salida: Salida; dataset_id: string }>(`/datasets/${id}/transformar/${accion}`, json(parametros)),
+
   /** Bayes y Montecarlo: no usan una base de datos abierta. */
   calcular: (procedimiento: string, parametros: Record<string, unknown>) =>
     pedir<Salida>(`/calculadoras/${procedimiento}`, json(parametros)),

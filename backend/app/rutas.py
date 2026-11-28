@@ -331,6 +331,15 @@ def borrar_fila(id: str, posicion: int, cliente: str = Cliente):
     return {"ok": True, "n_filas": len(ds.df)}
 
 
+def _descarga(nombre: str) -> str:
+    """Cabecera de descarga que admite tildes y eñes en el nombre del archivo (RFC 5987), con un nombre ASCII de respaldo."""
+    from unicodedata import normalize
+    from urllib.parse import quote
+    plano = normalize("NFKD", nombre).encode("ascii", "ignore").decode() or "datos"
+    plano = plano.replace('"', "").replace("\\", "")
+    return f"attachment; filename=\"{plano}\"; filename*=UTF-8''{quote(nombre)}"
+
+
 @router.get("/datasets/{id}/exportar")
 def exportar(id: str, formato: str = "sav", cliente: str = Cliente,
              cliente_q: str | None = Query(default=None, alias="cliente")):
@@ -339,7 +348,7 @@ def exportar(id: str, formato: str = "sav", cliente: str = Cliente,
     base = Path(ds.nombre).stem or "datos"
     if formato == "csv":
         return Response(escribir_csv(ds.df), media_type="text/csv",
-                        headers={"Content-Disposition": f'attachment; filename="{base}.csv"'})
+                        headers={"Content-Disposition": _descarga(f"{base}.csv")})
     with tempfile.NamedTemporaryFile(suffix=".sav", delete=False) as tmp:
         ruta = Path(tmp.name)
     try:
@@ -350,7 +359,7 @@ def exportar(id: str, formato: str = "sav", cliente: str = Cliente,
     finally:
         ruta.unlink(missing_ok=True)
     return Response(datos, media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{base}.sav"'})
+                    headers={"Content-Disposition": _descarga(f"{base}.sav")})
 
 
 @router.post("/datasets/{id}/analisis/{procedimiento}", response_model=Salida)
@@ -384,3 +393,28 @@ def calcular(procedimiento: str, parametros: dict[str, Any], cliente: str = Clie
         return fn(**parametros)
     except (KeyError, ValueError, TypeError) as e:
         raise HTTPException(400, f"No se pudo ejecutar el cálculo: {e}")
+
+
+@router.post("/datasets/{id}/transformar/{accion}")
+def transformar(id: str, accion: str, parametros: dict[str, Any], cliente: str = Cliente) -> dict[str, Any]:
+    """Calcular variable, recodificar y ordenar cambian la base; seleccionar casos crea una base nueva con el filtro."""
+    from . import transformar as tr
+    ds = _ds(id, cliente)
+    acciones = {"calcular_variable": tr.calcular_variable, "recodificar": tr.recodificar, "ordenar_casos": tr.ordenar_casos, "seleccionar_casos": tr.seleccionar_casos}
+    fn = acciones.get(accion)
+    if fn is None:
+        raise HTTPException(404, f"Transformación desconocida: {accion}")
+    extra = set(parametros) - (set(inspect.signature(fn).parameters) - {"ds"})
+    if extra:
+        raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
+    try:
+        if accion == "seleccionar_casos":
+            salida, sub = fn(ds, **parametros)
+            base = ds.nombre.rsplit(".", 1)[0]
+            nuevo = almacen.crear(f"{base} (filtrado).sav", sub, [v.model_copy(deep=True) for v in ds.variables], cliente)
+            return {"salida": salida, "dataset_id": nuevo.id}
+        salida = fn(ds, **parametros)
+    except (KeyError, ValueError, TypeError) as e:
+        raise HTTPException(400, f"No se pudo hacer la transformación: {e}")
+    almacen.guardar(ds)
+    return {"salida": salida, "dataset_id": ds.id}
