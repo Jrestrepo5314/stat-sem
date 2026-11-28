@@ -44,7 +44,33 @@ def correlaciones(ds: Dataset, variables: list[str], metodo: str = "pearson") ->
                   bloques=[tabla("Correlaciones", cab, filas, notas=["N por pares: cada coeficiente usa los casos válidos en sus dos variables."])])
 
 
-def regresion_lineal(ds: Dataset, dependiente: str, independientes: list[str]) -> Salida:
+def _escenarios(texto_pred: str, independientes: list[str]) -> list[dict[str, float]]:
+    """«madurez = 50, empleados = 10», un escenario por línea. Deben venir todas las variables del modelo."""
+    salida = []
+    for i, linea in enumerate(str(texto_pred or "").splitlines(), 1):
+        if not linea.strip():
+            continue
+        esc = {}
+        for parte in linea.replace(";", ",").split(","):
+            if not parte.strip():
+                continue
+            if "=" not in parte:
+                raise ValueError(f"línea {i}: escriba variable = valor, separadas por comas («{parte.strip()}» no lleva signo igual)")
+            nombre, valor = (x.strip() for x in parte.split("=", 1))
+            if nombre not in independientes:
+                raise ValueError(f"línea {i}: «{nombre}» no es una variable independiente del modelo ({', '.join(independientes)})")
+            try:
+                esc[nombre] = float(valor)
+            except ValueError as e:
+                raise ValueError(f"línea {i}: «{valor}» no es un número") from e
+        faltan = [v for v in independientes if v not in esc]
+        if faltan:
+            raise ValueError(f"línea {i}: falta el valor de {', '.join(faltan)}")
+        salida.append(esc)
+    return salida
+
+
+def regresion_lineal(ds: Dataset, dependiente: str, independientes: list[str], predecir: str = "") -> Salida:
     df = ds.perdidos_como_nan([dependiente] + independientes).apply(pd.to_numeric, errors="coerce").dropna()
     n = len(df)
     if n <= len(independientes) + 1:
@@ -73,4 +99,19 @@ def regresion_lineal(ds: Dataset, dependiente: str, independientes: list[str]) -
     coef = tabla("Coeficientes",
                  ["Modelo", "B", "Error típ.", "Beta", "t", "Sig.", "IC 95 % inferior", "IC 95 % superior", "FIV"], filas)
     from .medias_extra import diagnostico_residuos
-    return Salida(titulo="Regresión lineal", procedimiento="regresion_lineal", bloques=[resumen, anova, coef, *diagnostico_residuos(m, X.values)])
+    extra = []
+    if str(predecir or "").strip():
+        try:
+            escenarios = _escenarios(predecir, independientes)
+            nuevos = pd.DataFrame(escenarios)[independientes]
+            pr = m.get_prediction(sm.add_constant(nuevos, has_constant="add")[X.columns]).summary_frame(alpha=0.05)
+            fuera = [any(v < df[c].min() or v > df[c].max() for c, v in e.items()) for e in escenarios]
+            extra.append(tabla("Predicciones", ["Escenario", "Valor pronosticado", "IC 95 % de la media: inferior", "IC 95 % de la media: superior",
+                                                "Intervalo de predicción 95 %: inferior", "Intervalo de predicción 95 %: superior", "Fuera del rango de los datos"],
+                               [[", ".join(f"{c} = {v:g}" for c, v in e.items()), pr["mean"].iloc[i], pr["mean_ci_lower"].iloc[i], pr["mean_ci_upper"].iloc[i],
+                                 pr["obs_ci_lower"].iloc[i], pr["obs_ci_upper"].iloc[i], "Sí" if fuera[i] else "No"] for i, e in enumerate(escenarios)],
+                               notas=["El intervalo de confianza de la media dice dónde está el PROMEDIO de todos los casos con esos valores; el intervalo de predicción, dónde caerá UN caso nuevo: por eso es más ancho.",
+                                      "Un escenario fuera del rango de los datos es una extrapolación: el modelo no tiene evidencia de que la relación siga siendo la misma ahí."]))
+        except ValueError as e:
+            extra.append(texto(f"No se calcularon las predicciones: {e}.", "aviso"))
+    return Salida(titulo="Regresión lineal", procedimiento="regresion_lineal", bloques=[resumen, anova, coef, *extra, *diagnostico_residuos(m, X.values)])

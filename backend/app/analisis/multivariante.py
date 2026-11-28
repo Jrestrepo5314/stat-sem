@@ -12,12 +12,28 @@ from scipy.cluster.vq import kmeans2
 
 from ..almacen import Dataset
 from ..formato import etiqueta, p_valor, tabla, texto
-from ..modelos import Salida
+from ..modelos import Salida, Variable
 from .graficos import AZUL, ROJO, TINTA, _Lienzo, _n, figura
 
 
 def _error(titulo: str, proc: str, mensaje: str) -> Salida:
     return Salida(titulo=titulo, procedimiento=proc, bloques=[texto(mensaje, "error")])
+
+
+def _guardar_grupo(ds: Dataset, nombre: str, filas: pd.Index, grupos: np.ndarray, descripcion: str) -> str:
+    """Escribe en la base el conglomerado de cada caso (sin dato para los casos que no entraron en el análisis)."""
+    import re
+    nombre = str(nombre or "").strip()
+    if not re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ_][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9_]*", nombre):
+        raise ValueError(f"«{nombre}» no sirve como nombre de variable: use letras, números y guion bajo, sin espacios")
+    col = pd.Series(np.nan, index=ds.df.index)
+    col.loc[filas] = grupos
+    existia = nombre in ds.df.columns
+    ds.df[nombre] = col.values
+    var = Variable(nombre=nombre, tipo="numerica", decimales=0, etiqueta=descripcion[:200], medida="nominal",
+                   etiquetas_valores={str(int(g)): f"Conglomerado {int(g)}" for g in sorted(set(grupos))})
+    ds.variables = [var if v.nombre == nombre else v for v in ds.variables] if existia else ds.variables + [var]
+    return f"{'Se reemplazó' if existia else 'Se creó'} la variable {nombre} con el conglomerado de cada caso. Úsela como factor en un ANOVA, en tablas cruzadas o en los gráficos."
 
 
 def _datos(ds: Dataset, variables: list[str]) -> pd.DataFrame:
@@ -156,7 +172,7 @@ def _kmedias(X: np.ndarray, k: int, semilla: int = 2026) -> tuple[np.ndarray, np
     return mejor[1], mejor[2]
 
 
-def conglomerados_k_medias(ds: Dataset, variables: list[str], k: int | str = 3, estandarizar: bool = True) -> Salida:
+def conglomerados_k_medias(ds: Dataset, variables: list[str], k: int | str = 3, estandarizar: bool = True, guardar_como: str = "") -> Salida:
     titulo, proc = "Conglomerados de K-medias", "conglomerados_k_medias"
     try:
         k = int(k)
@@ -178,6 +194,11 @@ def conglomerados_k_medias(ds: Dataset, variables: list[str], k: int | str = 3, 
     mapa = {viejo: nuevo for nuevo, viejo in enumerate(orden)}
     etq = np.array([mapa[e] for e in etq])
     bloques = []
+    if str(guardar_como or "").strip():
+        try:
+            bloques.append(texto(_guardar_grupo(ds, guardar_como, df.index, etq + 1, f"Conglomerado de K-medias (k = {k}) con {', '.join(variables)}")))
+        except ValueError as e:
+            bloques.append(texto(f"No se guardó la variable: {e}.", "aviso"))
     tam = np.bincount(etq, minlength=k)
     bloques.append(tabla("Número de casos en cada conglomerado", ["Conglomerado", "Casos", "%"],
                          [[j + 1, int(tam[j]), 100 * tam[j] / n] for j in range(k)] + [["Total", n, 100]], dec=1,
@@ -218,7 +239,7 @@ def conglomerados_k_medias(ds: Dataset, variables: list[str], k: int | str = 3, 
 METODOS = {"ward": "Ward", "average": "Vinculación promedio entre grupos", "complete": "Vecino más lejano", "single": "Vecino más próximo"}
 
 
-def conglomerados_jerarquico(ds: Dataset, variables: list[str], metodo: str = "ward", estandarizar: bool = True) -> Salida:
+def conglomerados_jerarquico(ds: Dataset, variables: list[str], metodo: str = "ward", estandarizar: bool = True, guardar_como: str = "") -> Salida:
     titulo, proc = "Conglomerados jerárquicos", "conglomerados_jerarquico"
     df = _datos(ds, variables)
     n = len(df)
@@ -243,6 +264,11 @@ def conglomerados_jerarquico(ds: Dataset, variables: list[str], metodo: str = "w
     saltos = [(f[2], f[0] + 1) for f in filas if f[2] is not None and f[0] + 1 <= 8]
     sugerido = max(saltos)[1] if saltos else 2
     etq = hierarchy.fcluster(Z, t=sugerido, criterion="maxclust")
+    if str(guardar_como or "").strip():
+        try:
+            bloques.append(texto(_guardar_grupo(ds, guardar_como, df.index, etq, f"Conglomerado jerárquico ({METODOS[metodo]}, {sugerido} grupos) con {', '.join(variables)}")))
+        except ValueError as e:
+            bloques.append(texto(f"No se guardó la variable: {e}.", "aviso"))
     bloques.append(tabla(f"Solución sugerida: {sugerido} conglomerados", ["Conglomerado", "Casos", "%"] + [etiqueta(ds, v) for v in variables],
                          [[j, int((etq == j).sum()), 100 * (etq == j).sum() / n] + [float(df[v].values[etq == j].mean()) for v in variables] for j in sorted(set(etq))],
                          notas=["Es la solución anterior al salto más grande (entre 2 y 8 grupos). Las columnas de las variables son la media de cada grupo en la escala original."]))

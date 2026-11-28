@@ -156,6 +156,14 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     ],
   },
   {
+    clave: 'anova_medidas_repetidas', titulo: 'ANOVA de medidas repetidas', menu: 'Comparar medias',
+    guia: { para: 'Comparar tres o más mediciones de los mismos casos (antes, durante y después), o dos o más condiciones aplicadas a las mismas personas.', como: 'Las variables de las mediciones, en orden. Todas en la misma escala.', ejemplo: 'satisfacción al inicio, a los tres meses y a los seis.', lectura: 'Mire primero Mauchly: si su Sig. es menor que 0.05, lea la fila de Greenhouse-Geisser. Las comparaciones por pares dicen entre qué mediciones hubo cambio.' },
+    campos: [
+      { clave: 'variables', etiqueta: 'Mediciones (en orden)', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'post_hoc', etiqueta: 'Comparaciones por pares (Bonferroni)', tipo: 'check', porDefecto: true },
+    ],
+  },
+  {
     clave: 'mann_whitney', titulo: 'U de Mann-Whitney (dos grupos independientes)', menu: 'Pruebas no paramétricas',
     guia: { para: 'Comparar dos grupos independientes cuando la variable no es normal o es ordinal. Es la alternativa a la prueba T.', como: 'Igual que en la prueba T: la variable, la variable de grupos y los dos códigos.', ejemplo: 'ventas (muy asimétrica) entre las empresas que venden en línea y las que no.', lectura: 'Sig. menor que 0.05: los dos grupos difieren. El rango promedio más alto señala el grupo con valores mayores.' },
     campos: [
@@ -229,6 +237,8 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     campos: [
       { clave: 'dependiente', etiqueta: 'Dependiente', tipo: 'variable', requerido: true, numerica: true },
       { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'predecir', etiqueta: 'Predecir para estos valores (opcional)', tipo: 'textolargo', filas: 2,
+        ayuda: 'Un escenario por línea, con todas las independientes. Ejemplo: madurez = 50, empleados = 10' },
     ],
   },
   {
@@ -236,6 +246,14 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     guia: { para: 'Explicar un resultado de sí o no (compra o no compra, obtuvo crédito o no) a partir de otras variables.', como: 'En dependiente, una variable con dos valores. En independientes, las variables numéricas que la explican.', ejemplo: '¿obtuvo crédito? explicada por madurez digital y años de operación.', lectura: 'Exp(B) mayor que 1: la variable aumenta la probabilidad del resultado; menor que 1, la reduce. La tabla de clasificación dice cuántos casos acierta el modelo.' },
     campos: [
       { clave: 'dependiente', etiqueta: 'Dependiente (dos valores)', tipo: 'variable', requerido: true },
+      { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'regresion_ordinal', titulo: 'Regresión ordinal', menu: 'Regresión',
+    guia: { para: 'Explicar una respuesta con categorías ordenadas (bajo, medio, alto; una escala de 1 a 5) a partir de otras variables.', como: 'En dependiente, la variable ordinal con tres o más categorías. En independientes, las variables numéricas que la explican.', ejemplo: 'satisfacción (1 a 5) explicada por madurez digital y años de operación.', lectura: 'Exp(B) mayor que 1: al subir la variable aumentan los momios de estar en una categoría más alta. Con dos categorías use la logística binaria.' },
+    campos: [
+      { clave: 'dependiente', etiqueta: 'Dependiente (ordinal)', tipo: 'variable', requerido: true, numerica: true },
       { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
     ],
   },
@@ -262,6 +280,7 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
       { clave: 'k', etiqueta: 'Número de conglomerados (2 a 10)', tipo: 'numero', porDefecto: 3 },
       { clave: 'estandarizar', etiqueta: 'Tipificar las variables antes de agrupar', tipo: 'check', porDefecto: true, ayuda: 'Déjelo marcado si las variables están en escalas distintas (pesos y años, por ejemplo)' },
+      { clave: 'guardar_como', etiqueta: 'Guardar el conglomerado de cada caso como variable (opcional)', tipo: 'texto', ayuda: 'Escriba un nombre sin espacios, por ejemplo: segmento' },
     ],
   },
   {
@@ -271,6 +290,7 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'variables', etiqueta: 'Variables', tipo: 'variables', requerido: true, numerica: true },
       { clave: 'metodo', etiqueta: 'Método', tipo: 'select', porDefecto: 'ward', opciones: [{ valor: 'ward', etiqueta: 'Ward' }, { valor: 'average', etiqueta: 'Vinculación promedio' }, { valor: 'complete', etiqueta: 'Vecino más lejano' }, { valor: 'single', etiqueta: 'Vecino más próximo' }] },
       { clave: 'estandarizar', etiqueta: 'Tipificar las variables antes de agrupar', tipo: 'check', porDefecto: true },
+      { clave: 'guardar_como', etiqueta: 'Guardar el conglomerado de cada caso como variable (opcional)', tipo: 'texto', ayuda: 'Escriba un nombre sin espacios, por ejemplo: segmento' },
     ],
   },
   {

@@ -373,7 +373,10 @@ def analizar(id: str, procedimiento: str, parametros: dict[str, Any], cliente: s
     if extra:
         raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
     try:
-        return fn(ds, **parametros)
+        salida = fn(ds, **parametros)
+        if str(parametros.get("guardar_como") or "").strip():      # el análisis añadió una variable a la base
+            almacen.guardar(ds)
+        return salida
     except HTTPException:
         raise
     except (KeyError, ValueError, TypeError) as e:

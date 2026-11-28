@@ -5,6 +5,7 @@ from .medias import anova_un_factor, t_independientes, t_pareadas, t_una_muestra
 from .medias_extra import anova_dos_factores, proporcion_una_muestra
 from .no_parametricas import kruskal_wallis, mann_whitney, wilcoxon
 from .relaciones import correlaciones, regresion_lineal
+from .avanzados import anova_medidas_repetidas, regresion_ordinal
 from .calculadoras import bayes_hipotesis, bayes_prueba, montecarlo
 from .multivariante import conglomerados_jerarquico, conglomerados_k_medias, factorial_exploratorio
 from .sem import ajustar_sem
@@ -42,6 +43,8 @@ PROCEDIMIENTOS = {
     "factorial_exploratorio": factorial_exploratorio,
     "conglomerados_k_medias": conglomerados_k_medias,
     "conglomerados_jerarquico": conglomerados_jerarquico,
+    "anova_medidas_repetidas": anova_medidas_repetidas,
+    "regresion_ordinal": regresion_ordinal,
 }
 
 # Calculadoras: no usan una base de datos, solo los valores que escribe el usuario.

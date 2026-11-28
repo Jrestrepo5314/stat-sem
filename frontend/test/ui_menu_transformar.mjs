@@ -51,7 +51,7 @@ for (const [nombre, ancho, alto] of [['escritorio', 1500, 950], ['portatil', 128
       cabe: panel.bottom <= innerHeight && panel.right <= innerWidth, desplaza: document.querySelector('.menu-lista.ancho').scrollHeight > document.querySelector('.menu-lista.ancho').clientHeight + 2 }
   })
   console.log(nombre, JSON.stringify(m))
-  if (m.items !== 32 || m.familias !== 9) fallo(`${nombre}: el panel debía mostrar 32 análisis en 9 familias`)
+  if (m.items !== 34 || m.familias !== 9) fallo(`${nombre}: el panel debía mostrar 34 análisis en 9 familias`)
   if (!m.cabe || m.fuera || m.desplaza) fallo(`${nombre}: el menú no cabe entero en la pantalla sin desplazarse (${JSON.stringify(m)})`)
   await page.screenshot({ path: `${OUT}/mn1_menu_${nombre}.png` })
   if (nombre === 'escritorio') {

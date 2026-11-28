@@ -127,7 +127,11 @@ export default function App() {
       const r = await api.transformar(activo!.id, procedimiento, params)
       s = r.salida
       await cargarLista(); await abrirDataset(r.dataset_id); setPestana('datos')
-    } else s = sinDatos ? await api.calcular(procedimiento, params) : await api.analizar(activo!.id, procedimiento, params)
+    } else {
+      s = sinDatos ? await api.calcular(procedimiento, params) : await api.analizar(activo!.id, procedimiento, params)
+      // el análisis guardó una variable nueva (el conglomerado de cada caso): se vuelve a leer la base
+      if (activo && String(params.guardar_como ?? '').trim()) await abrirDataset(activo.id)
+    }
     s.id = ++contadorSalidas
     s.hora = new Date().toLocaleTimeString('es-CO')
     setSalidas((prev) => [...prev, s])
