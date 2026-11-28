@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Variable } from '../tipos'
 import { causasDe, cierraCirculo, hipotesis, itemsDe, mediaciones, nombreValido, revisar, type Diagnostico, type Nivel } from '../sem/revision'
 import { modeloVacio, nombreLatenteLibre, proponerCadena, renombrarLatente, sinHuerfanas, type ModeloSEM } from '../sem/sintaxis'
@@ -45,6 +45,15 @@ export default function AsistenteSEM(p: Props) {
   const [filtro, setFiltro] = useState<Record<string, string>>({})
   const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   const numericas = useMemo(() => variables.filter((v) => v.tipo === 'numerica'), [variables])
+  // prefijos que agrupan tres o más variables (cli1, cli2, cli3 → cli; P13_7#0, P13_8#1 → P13): sirven de atajo para ver un bloque entero
+  const bloques = useMemo(() => {
+    const cuenta = new Map<string, number>()
+    for (const v of numericas) {
+      const pref = /^([A-Za-zÁÉÍÓÚÑáéíóúñ]+\d*)[_#.\-]/.exec(v.nombre)?.[1] ?? /^([A-Za-zÁÉÍÓÚÑáéíóúñ]{2,})\d+$/.exec(v.nombre)?.[1]
+      if (pref) cuenta.set(pref, (cuenta.get(pref) ?? 0) + 1)
+    }
+    return [...cuenta.entries()].filter(([, n]) => n >= 3).slice(0, 40)
+  }, [numericas])
 
   const duenio = new Map<string, string>()
   for (const l of m.latentes) for (const i of itemsDe(m, l)) if (!duenio.has(i)) duenio.set(i, l)
@@ -66,6 +75,25 @@ export default function AsistenteSEM(p: Props) {
     if (r.cargas.some(([a, b]) => a === l && b === item)) r.cargas = r.cargas.filter(([a, b]) => !(a === l && b === item))
     else { r.cargas.push([l, item]); if (!r.observadas.includes(item)) r.observadas.push(item) }
     p.onModelo(sinHuerfanas(r))
+  }
+  /** Marca o quita varias preguntas de un concepto en un solo paso (las que ya miden otro concepto no se tocan). */
+  const marcarVarias = (l: string, nombres: string[], marcar: boolean) => {
+    const r = structuredClone(m)
+    for (const item of nombres) {
+      const esta = r.cargas.some(([a, b]) => a === l && b === item)
+      if (marcar && !esta && !r.cargas.some(([a, b]) => a !== l && b === item)) { r.cargas.push([l, item]); if (!r.observadas.includes(item)) r.observadas.push(item) }
+      if (!marcar && esta) r.cargas = r.cargas.filter(([a, b]) => !(a === l && b === item))
+    }
+    p.onModelo(sinHuerfanas(r))
+  }
+  // última casilla tocada en cada concepto: con Mayús+clic se marca todo el tramo hasta la siguiente
+  const ultimaTocada = useRef<Record<string, string>>({})
+  const tocar = (l: string, nombre: string, conMayus: boolean, visibles: string[], marcada: boolean) => {
+    const desde = ultimaTocada.current[l]
+    ultimaTocada.current[l] = nombre
+    const i = desde ? visibles.indexOf(desde) : -1, j = visibles.indexOf(nombre)
+    if (conMayus && i >= 0 && j >= 0 && i !== j) marcarVarias(l, visibles.slice(Math.min(i, j), Math.max(i, j) + 1), !marcada)
+    else alternarItem(l, nombre)
   }
   const confirmarNombre = (l: string) => {
     const tecleado = borrador[l]
@@ -135,7 +163,8 @@ export default function AsistenteSEM(p: Props) {
             const f = sinTildes(filtro[l] ?? '').trim()
             // las marcadas siempre a la vista y primero; el resto, las que coinciden con la búsqueda
             const visibles = numericas.filter((v) => items.includes(v.nombre) || !f || sinTildes(`${v.nombre} ${v.etiqueta}`).includes(f))
-              .sort((a, b) => Number(items.includes(b.nombre)) - Number(items.includes(a.nombre)))
+            const libres = visibles.filter((v) => !items.includes(v.nombre) && !duenio.has(v.nombre)).map((v) => v.nombre)
+            const nombresVisibles = visibles.filter((v) => items.includes(v.nombre) || !duenio.has(v.nombre)).map((v) => v.nombre)
             return (
               <div key={l} className="guia-tarjeta">
                 <div className="guia-tarjeta-cab">
@@ -149,11 +178,28 @@ export default function AsistenteSEM(p: Props) {
                   </span>
                   <button className="enlace" onClick={() => quitarConcepto(l)} title="Quita el concepto y sus relaciones">Quitar</button>
                 </div>
-                <div className="tenue">Marque las preguntas que miden «{l}» (pase el cursor sobre una para ver sus opciones de respuesta):</div>
+                <div className="tenue">Marque las preguntas que miden «{l}». Para marcar varias seguidas, haga clic en la primera y <b>Mayús + clic</b> en la última. Pase el cursor sobre una para ver sus opciones de respuesta.</div>
                 {numericas.length > 12 && (
                   <input className="guia-buscar" value={filtro[l] ?? ''} placeholder={`Buscar entre las ${numericas.length} variables por nombre o por texto de la pregunta…`}
                     onChange={(e) => setFiltro((x) => ({ ...x, [l]: e.target.value }))} />
                 )}
+                {bloques.length > 1 && (
+                  <div className="guia-bloques">
+                    <span className="tenue">Bloques de preguntas:</span>
+                    {bloques.map(([pref, cuantas]) => (
+                      <button key={pref} className={`guia-bloque ${sinTildes(filtro[l] ?? '') === sinTildes(pref) ? 'activo' : ''}`} title={`Ver solo las ${cuantas} variables que empiezan por ${pref}`}
+                        onClick={() => setFiltro((x) => ({ ...x, [l]: sinTildes(x[l] ?? '') === sinTildes(pref) ? '' : pref }))}>{pref} <span className="tenue">{cuantas}</span></button>
+                    ))}
+                  </div>
+                )}
+                <div className="guia-acciones">
+                  <button disabled={!libres.length || libres.length > 40} onClick={() => marcarVarias(l, libres, true)}
+                    title={libres.length > 40 ? 'Hay demasiadas a la vista: busque o elija un bloque para acotar la lista' : ''}>
+                    {f ? `Marcar las ${libres.length} que se ven` : `Marcar todas (${libres.length})`}
+                  </button>
+                  <button disabled={!items.length} onClick={() => marcarVarias(l, items, false)}>Quitar las {items.length} marcadas</button>
+                  {libres.length > 40 && <span className="tenue">Busque o elija un bloque para marcar varias de una vez.</span>}
+                </div>
                 <ul className="guia-items">
                   {visibles.map((v) => {
                     const de = duenio.get(v.nombre)
@@ -164,7 +210,8 @@ export default function AsistenteSEM(p: Props) {
                       <li key={v.nombre} className={ajena ? 'ajena' : ''}>
                         <label title={ajena ? `Ya mide «${de}». Lo habitual es que cada pregunta pertenezca a un solo concepto.` : `${MEDIDA[v.medida]}${valores ? `
 Respuestas: ${valores}` : ''}`}>
-                          <input type="checkbox" checked={marcada} disabled={ajena} onChange={() => alternarItem(l, v.nombre)} />
+                          <input type="checkbox" checked={marcada} disabled={ajena}
+                            onChange={(e) => tocar(l, v.nombre, Boolean((e.nativeEvent as MouseEvent).shiftKey), nombresVisibles, marcada)} />
                           <span className={`icono-medida ${v.medida}`} />
                           <code>{v.nombre}</code>
                           {v.etiqueta && <span className="guia-etiqueta"> {v.etiqueta}</span>}

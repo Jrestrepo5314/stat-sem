@@ -403,17 +403,25 @@ def transformar(id: str, accion: str, parametros: dict[str, Any], cliente: str =
     """Calcular variable, recodificar y ordenar cambian la base; seleccionar casos crea una base nueva con el filtro."""
     from . import transformar as tr
     ds = _ds(id, cliente)
-    acciones = {"calcular_variable": tr.calcular_variable, "recodificar": tr.recodificar, "ordenar_casos": tr.ordenar_casos, "seleccionar_casos": tr.seleccionar_casos}
+    acciones = {"calcular_variable": tr.calcular_variable, "recodificar": tr.recodificar, "ordenar_casos": tr.ordenar_casos, "seleccionar_casos": tr.seleccionar_casos,
+                "agregar": tr.agregar, "fundir": tr.fundir}
     fn = acciones.get(accion)
     if fn is None:
         raise HTTPException(404, f"Transformación desconocida: {accion}")
+    base = ds.nombre.rsplit(".", 1)[0]
+    if accion == "fundir":      # la otra base llega por su identificador y debe ser del mismo usuario
+        parametros = dict(parametros)
+        parametros["otra"] = _ds(str(parametros.pop("otra_base", "")), cliente)
     extra = set(parametros) - (set(inspect.signature(fn).parameters) - {"ds"})
     if extra:
         raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
     try:
+        if accion in ("agregar", "fundir"):
+            salida, df_nuevo, vars_nuevas = fn(ds, **parametros)
+            nuevo = almacen.crear(f"{base} ({'agregado' if accion == 'agregar' else 'fundido'}).sav", df_nuevo, vars_nuevas, cliente)
+            return {"salida": salida, "dataset_id": nuevo.id}
         if accion == "seleccionar_casos":
             salida, sub = fn(ds, **parametros)
-            base = ds.nombre.rsplit(".", 1)[0]
             nuevo = almacen.crear(f"{base} (filtrado).sav", sub, [v.model_copy(deep=True) for v in ds.variables], cliente)
             return {"salida": salida, "dataset_id": nuevo.id}
         salida = fn(ds, **parametros)

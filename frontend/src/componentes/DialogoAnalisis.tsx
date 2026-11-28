@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { procedimiento, type Campo } from '../procedimientos'
-import type { Variable } from '../tipos'
+import type { ResumenDataset, Variable } from '../tipos'
 
 interface Props {
   clave: string
   variables: Variable[]
+  /** Las otras bases abiertas, para los cuadros que unen dos bases. */
+  bases?: ResumenDataset[]
   onEjecutar: (parametros: Record<string, unknown>) => Promise<void>
   onCerrar: () => void
 }
@@ -28,7 +30,7 @@ function valoresIniciales(campos: Campo[]): Valores {
 }
 
 /** Cuadro de diálogo al estilo SPSS: lista de variables a la izquierda y campos destino a la derecha. */
-export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar }: Props) {
+export default function DialogoAnalisis({ clave, variables, bases = [], onEjecutar, onCerrar }: Props) {
   const proc = useMemo(() => procedimiento(clave), [clave])
   const [valores, setValores] = useState<Valores>(() => valoresIniciales(proc.campos))
   const [marcadas, setMarcadas] = useState<string[]>([])
@@ -91,7 +93,7 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
       const v = valores[c.clave]
       if (!c.requerido) continue
       if ((c.tipo === 'variables' || c.tipo === 'pares') && !(v as unknown[]).length) return `Falta: ${c.etiqueta}`
-      if (c.tipo === 'variable' && !v) return `Falta: ${c.etiqueta}`
+      if ((c.tipo === 'variable' || c.tipo === 'base') && !v) return `Falta: ${c.etiqueta}`
       if ((c.tipo === 'texto' || c.tipo === 'numero' || c.tipo === 'textolargo') && (v === '' || v === null)) return `Falta: ${c.etiqueta}`
     }
     return null
@@ -188,6 +190,12 @@ export default function DialogoAnalisis({ clave, variables, onEjecutar, onCerrar
                   <textarea className="texto-largo" rows={c.filas ?? 8} spellCheck={false} value={String(valores[c.clave] ?? '')}
                     onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })} />
                 )}
+                {c.tipo === 'base' && (bases.length ? (
+                  <select value={String(valores[c.clave] ?? '')} onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })}>
+                    <option value="">— elija una base abierta —</option>
+                    {bases.map((b) => <option key={b.id} value={b.id}>{b.nombre} ({b.n_filas} casos, {b.n_variables} variables)</option>)}
+                  </select>
+                ) : <div className="salida-texto aviso">No hay otra base abierta. Abra primero el segundo archivo con Archivo → Abrir datos; las dos quedan en la lista de conjuntos abiertos.</div>)}
                 {c.tipo === 'select' && (
                   <select value={String(valores[c.clave])} onChange={(e) => setValores({ ...valores, [c.clave]: e.target.value })}>
                     {c.opciones!.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}

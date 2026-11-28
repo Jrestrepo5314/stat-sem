@@ -2,7 +2,7 @@
 // El componente DialogoAnalisis dibuja los campos a partir de esto y arma los parámetros
 // con las mismas claves que esperan las funciones de backend/app/analisis.
 
-export type TipoCampo = 'variables' | 'variable' | 'numero' | 'texto' | 'textolargo' | 'select' | 'check' | 'checks' | 'pares'
+export type TipoCampo = 'variables' | 'variable' | 'numero' | 'texto' | 'textolargo' | 'select' | 'check' | 'checks' | 'pares' | 'base'
 
 export interface Campo {
   clave: string
@@ -135,7 +135,7 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     ],
   },
   {
-    clave: 'anova_dos_factores', titulo: 'ANOVA de dos factores (factorial o en bloques)', menu: 'Comparar medias',
+    clave: 'anova_dos_factores', titulo: 'ANOVA de dos factores (factorial o en bloques)', menu: 'Modelo lineal general',
     guia: { para: 'Estudiar dos factores a la vez sobre una variable numérica. Con interacción es el diseño factorial; sin ella, el diseño en bloques.', como: 'La variable numérica y los dos factores. Para un diseño en bloques ponga el bloque como segundo factor y desmarque la interacción.', ejemplo: 'ventas por empaque y por mercado (factorial); o rendimiento por programa, con la región como bloque.', lectura: 'Empiece por la interacción: si es significativa, el efecto de un factor depende del otro. Eta cuadrado parcial: 0.01 pequeño, 0.06 mediano, 0.14 grande.' },
     campos: [
       { clave: 'dependiente', etiqueta: 'Variable dependiente', tipo: 'variable', requerido: true, numerica: true },
@@ -156,11 +156,28 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     ],
   },
   {
-    clave: 'anova_medidas_repetidas', titulo: 'ANOVA de medidas repetidas', menu: 'Comparar medias',
+    clave: 'anova_medidas_repetidas', titulo: 'ANOVA de medidas repetidas', menu: 'Modelo lineal general',
     guia: { para: 'Comparar tres o más mediciones de los mismos casos (antes, durante y después), o dos o más condiciones aplicadas a las mismas personas.', como: 'Las variables de las mediciones, en orden. Todas en la misma escala.', ejemplo: 'satisfacción al inicio, a los tres meses y a los seis.', lectura: 'Mire primero Mauchly: si su Sig. es menor que 0.05, lea la fila de Greenhouse-Geisser. Las comparaciones por pares dicen entre qué mediciones hubo cambio.' },
     campos: [
       { clave: 'variables', etiqueta: 'Mediciones (en orden)', tipo: 'variables', requerido: true, numerica: true },
       { clave: 'post_hoc', etiqueta: 'Comparaciones por pares (Bonferroni)', tipo: 'check', porDefecto: true },
+    ],
+  },
+  {
+    clave: 'ancova', titulo: 'ANCOVA (con covariables)', menu: 'Modelo lineal general',
+    guia: { para: 'Comparar grupos descontando el efecto de una variable que no interesa pero influye (la edad, la experiencia, una medición previa).', como: 'La variable numérica que se compara, el factor que forma los grupos y una o más covariables numéricas.', ejemplo: 'ventas por sector, descontando el número de empleados.', lectura: 'Mire primero la homogeneidad de las pendientes (debe dar Sig. mayor que 0.05). Luego compare las medias AJUSTADAS, no las observadas.' },
+    campos: [
+      { clave: 'dependiente', etiqueta: 'Variable dependiente', tipo: 'variable', requerido: true, numerica: true },
+      { clave: 'factor', etiqueta: 'Factor (grupos)', tipo: 'variable', requerido: true },
+      { clave: 'covariables', etiqueta: 'Covariables', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'manova', titulo: 'MANOVA (varias dependientes)', menu: 'Modelo lineal general',
+    guia: { para: 'Comparar grupos en varias variables a la vez, en una sola prueba.', como: 'Dos o más variables dependientes numéricas y el factor que forma los grupos.', ejemplo: 'ventas, madurez digital y satisfacción por tamaño de la empresa.', lectura: 'Si el contraste multivariado es significativo (lea la traza de Pillai), las pruebas univariadas dicen en qué variables difieren los grupos.' },
+    campos: [
+      { clave: 'dependientes', etiqueta: 'Variables dependientes', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'factor', etiqueta: 'Factor (grupos)', tipo: 'variable', requerido: true },
     ],
   },
   {
@@ -254,6 +271,14 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     guia: { para: 'Explicar una respuesta con categorías ordenadas (bajo, medio, alto; una escala de 1 a 5) a partir de otras variables.', como: 'En dependiente, la variable ordinal con tres o más categorías. En independientes, las variables numéricas que la explican.', ejemplo: 'satisfacción (1 a 5) explicada por madurez digital y años de operación.', lectura: 'Exp(B) mayor que 1: al subir la variable aumentan los momios de estar en una categoría más alta. Con dos categorías use la logística binaria.' },
     campos: [
       { clave: 'dependiente', etiqueta: 'Dependiente (ordinal)', tipo: 'variable', requerido: true, numerica: true },
+      { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'regresion_multinomial', titulo: 'Regresión logística multinomial', menu: 'Regresión',
+    guia: { para: 'Explicar una respuesta con tres o más categorías SIN orden (qué marca elige, a qué sector pertenece).', como: 'En dependiente, la variable categórica. En independientes, las variables numéricas que la explican.', ejemplo: 'sector económico explicado por ventas y madurez digital.', lectura: 'Cada bloque compara una categoría con la primera (la de referencia). Exp(B) mayor que 1: la variable hace más probable esa categoría.' },
+    campos: [
+      { clave: 'dependiente', etiqueta: 'Dependiente (categorías)', tipo: 'variable', requerido: true },
       { clave: 'independientes', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
     ],
   },
@@ -353,10 +378,45 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
       { clave: 'condicion', etiqueta: 'Condición', tipo: 'textolargo', filas: 2, requerido: true },
     ],
   },
+  {
+    clave: 'analisis_discriminante', titulo: 'Análisis discriminante', menu: 'Clasificar',
+    guia: { para: 'Averiguar qué variables separan mejor a unos grupos que ya se conocen, y con qué acierto se podría clasificar un caso nuevo.', como: 'La variable que ya tiene los grupos y dos o más variables numéricas.', ejemplo: 'qué distingue a las empresas que obtuvieron crédito de las que no: ventas, años y madurez digital.', lectura: 'Lambda de Wilks con Sig. menor que 0.05: las variables separan los grupos. Los coeficientes estandarizados dicen cuáles pesan más; la tabla de clasificación, el acierto.' },
+    campos: [
+      { clave: 'grupo', etiqueta: 'Variable de agrupación', tipo: 'variable', requerido: true },
+      { clave: 'variables', etiqueta: 'Independientes', tipo: 'variables', requerido: true, numerica: true },
+    ],
+  },
+  {
+    clave: 'serie_tiempo', titulo: 'Serie de tiempo: suavizado y pronóstico', menu: 'Pronósticos',
+    guia: { para: 'Pronosticar los próximos periodos de una variable medida a lo largo del tiempo (ventas mensuales, casos por trimestre).', como: 'La variable de la serie, con los casos EN ORDEN de tiempo y sin huecos. Si hay estacionalidad, el largo del ciclo: 12 para datos mensuales, 4 para trimestrales; 0 si no hay.', ejemplo: 'ventas mensuales de cuatro años, periodo 12, pronóstico de 6 meses.', lectura: 'El MAPE dice cuánto se equivoca el modelo en promedio. Los límites del pronóstico se abren con el horizonte: no pronostique más lejos de lo que necesita.' },
+    campos: [
+      { clave: 'variable', etiqueta: 'Variable de la serie', tipo: 'variable', requerido: true, numerica: true },
+      { clave: 'periodo', etiqueta: 'Periodo estacional (0 = sin estacionalidad)', tipo: 'numero', porDefecto: 0 },
+      { clave: 'pronosticos', etiqueta: 'Periodos que se pronostican', tipo: 'numero', porDefecto: 6 },
+    ],
+  },
+  {
+    clave: 'agregar', titulo: 'Agregar (una fila por grupo)', menu: 'Transformar', transforma: true,
+    guia: { para: 'Resumir la base por grupos: de una fila por caso a una fila por sector, por ciudad o por año.', como: 'Las variables que forman los grupos y, si quiere, las variables numéricas que se resumen y con qué función.', ejemplo: 'por sector: número de empresas y promedio de ventas.', lectura: 'Se abre una base NUEVA con una fila por grupo; la original no se toca.' },
+    campos: [
+      { clave: 'por', etiqueta: 'Variables de segmentación (forman los grupos)', tipo: 'variables', requerido: true },
+      { clave: 'variables', etiqueta: 'Variables que se resumen (opcional)', tipo: 'variables', numerica: true },
+      { clave: 'funcion', etiqueta: 'Función', tipo: 'select', porDefecto: 'media', opciones: [{ valor: 'media', etiqueta: 'Media' }, { valor: 'suma', etiqueta: 'Suma' }, { valor: 'mediana', etiqueta: 'Mediana' }, { valor: 'minimo', etiqueta: 'Mínimo' }, { valor: 'maximo', etiqueta: 'Máximo' }, { valor: 'desviacion', etiqueta: 'Desviación típica' }] },
+    ],
+  },
+  {
+    clave: 'fundir', titulo: 'Fundir archivos (unir dos bases)', menu: 'Transformar', transforma: true,
+    guia: { para: 'Unir la base abierta con otra: ponerle debajo los casos de la otra, o traerle sus variables.', como: 'La otra base (debe estar abierta) y qué se añade. Para añadir variables escriba la clave: la variable que identifica cada caso y existe en las dos.', ejemplo: 'añadir a las empresas los datos de su municipio, por la clave codigo_municipio.', lectura: 'Se abre una base NUEVA con la unión; las dos originales no se tocan. La salida dice cuántos casos encontraron pareja.' },
+    campos: [
+      { clave: 'otra_base', etiqueta: 'La otra base', tipo: 'base', requerido: true },
+      { clave: 'modo', etiqueta: 'Qué se añade', tipo: 'select', porDefecto: 'casos', opciones: [{ valor: 'casos', etiqueta: 'Casos (una base debajo de la otra)' }, { valor: 'variables', etiqueta: 'Variables (por una clave común)' }] },
+      { clave: 'clave', etiqueta: 'Variable clave (solo para añadir variables)', tipo: 'texto', ayuda: 'Por ejemplo: id' },
+    ],
+  },
 ]
 
-export const MENUS_ANALIZAR = ['Estadísticos descriptivos', 'Comparar medias', 'Pruebas no paramétricas', 'Correlaciones', 'Regresión',
-  'Escala', 'Reducción de dimensiones', 'Clasificar', 'Bayes y simulación']
+export const MENUS_ANALIZAR = ['Estadísticos descriptivos', 'Comparar medias', 'Modelo lineal general', 'Pruebas no paramétricas', 'Correlaciones', 'Regresión',
+  'Escala', 'Reducción de dimensiones', 'Clasificar', 'Pronósticos', 'Bayes y simulación']
 
 export function procedimiento(clave: string): Procedimiento {
   const p = PROCEDIMIENTOS.find((x) => x.clave === clave)

@@ -204,7 +204,7 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .guia-cuenta.ok { background: #e8f5ee; color: var(--ok); }
 .guia-cuenta.aviso { background: #fff4e5; color: #b54708; }
 .guia-cuenta.error { background: #fdecea; color: var(--error); }
-.guia-items { list-style: none; margin: 4px 0 0; padding: 0; max-height: 190px; overflow: auto; border: 1px solid var(--linea); border-radius: 4px; }
+.guia-items { list-style: none; margin: 4px 0 0; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--linea); border-radius: 4px; }
 .guia-items li label { display: flex; align-items: baseline; gap: 4px; padding: 3px 8px; cursor: pointer; }
 .guia-items li:hover { background: var(--acento-suave); }
 .guia-items li.ajena label { color: var(--tenue); cursor: default; }
@@ -277,3 +277,11 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .menu-hallados .menu-item.con-descripcion { padding: 8px 10px; border: 1px solid var(--linea); border-radius: 8px; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
 .menu-item .descripcion { display: block; font-weight: 400; font-size: 12.5px; color: var(--tenue); margin-top: 2px; }
 .menu-vacio { padding: 10px; }
+
+/* asistente SEM: marcar varias preguntas de una vez */
+.guia-bloques { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; max-height: 62px; overflow: auto; }
+.guia-bloque { padding: 1px 8px; font-size: 12px; border-radius: 10px; background: #fff; }
+.guia-bloque.activo { background: var(--acento); color: #fff; border-color: var(--acento); }
+.guia-bloque.activo .tenue { color: #dbe7f1; }
+.guia-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.guia-acciones button { padding: 3px 10px; font-size: 12.5px; }

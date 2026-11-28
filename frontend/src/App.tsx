@@ -264,7 +264,7 @@ export default function App() {
 
       {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
       {dialogo && (activo || esCalculadora(dialogo)) && (
-        <DialogoAnalisis clave={dialogo} variables={variables} onCerrar={() => setDialogo(null)}
+        <DialogoAnalisis clave={dialogo} variables={variables} bases={datasets.filter((d) => d.id !== activo?.id)} onCerrar={() => setDialogo(null)}
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}
       {lienzoSEM && activo && (

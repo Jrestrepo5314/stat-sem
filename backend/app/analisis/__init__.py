@@ -1,5 +1,6 @@
 """Procedimientos disponibles; cada uno recibe el dataset y los parámetros del cuadro de diálogo."""
 from .descriptivos import descriptivos, explorar, frecuencias, tablas_cruzadas
+from .fase4 import analisis_discriminante, ancova, manova, regresion_multinomial, serie_tiempo
 from .graficos import graficos
 from .medias import anova_un_factor, t_independientes, t_pareadas, t_una_muestra
 from .medias_extra import anova_dos_factores, proporcion_una_muestra
@@ -45,6 +46,11 @@ PROCEDIMIENTOS = {
     "conglomerados_jerarquico": conglomerados_jerarquico,
     "anova_medidas_repetidas": anova_medidas_repetidas,
     "regresion_ordinal": regresion_ordinal,
+    "ancova": ancova,
+    "manova": manova,
+    "regresion_multinomial": regresion_multinomial,
+    "analisis_discriminante": analisis_discriminante,
+    "serie_tiempo": serie_tiempo,
 }
 
 # Calculadoras: no usan una base de datos, solo los valores que escribe el usuario.

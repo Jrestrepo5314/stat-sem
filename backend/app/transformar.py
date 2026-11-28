@@ -263,3 +263,76 @@ def seleccionar_casos(ds: Dataset, condicion: str) -> tuple[Salida, pd.DataFrame
         tabla("Selección", ["", "Casos", "%"], [["Cumplen la condición", n, 100 * n / len(ds.df)], ["No la cumplen o les falta el dato", len(ds.df) - n, 100 * (len(ds.df) - n) / len(ds.df)],
                                                  ["Total", len(ds.df), 100]], dec=1)])
     return salida, sub
+
+FUNCIONES_AGREGAR = {"media": "mean", "suma": "sum", "mediana": "median", "minimo": "min", "maximo": "max", "desviacion": "std"}
+
+
+def agregar(ds: Dataset, por: list[str], variables: list[str] | None = None, funcion: str = "media") -> tuple[Salida, pd.DataFrame, list[Variable]]:
+    """Una fila por cada grupo (o combinación de grupos), con el número de casos y el resumen de las variables elegidas."""
+    variables = list(variables or [])
+    if not por:
+        raise ValueError("elija al menos una variable de segmentación (la que forma los grupos)")
+    if set(por) & set(variables):
+        raise ValueError("una variable no puede estar a la vez en las dos listas")
+    if funcion not in FUNCIONES_AGREGAR:
+        raise ValueError(f"función desconocida: {funcion}")
+    df = ds.perdidos_como_nan(por + variables).dropna(subset=por)
+    if df.empty:
+        raise ValueError("no hay casos con datos en las variables de segmentación")
+    num = df[variables].apply(pd.to_numeric, errors="coerce") if variables else pd.DataFrame(index=df.index)
+    datos = pd.concat([df[por], num], axis=1)
+    g = datos.groupby(por, sort=True, dropna=True)
+    out = g.size().rename("N_casos").reset_index()
+    nuevas = [ds.variable(v).model_copy(deep=True) for v in por]
+    nuevas.append(Variable(nombre="N_casos", tipo="numerica", decimales=0, etiqueta="Número de casos del grupo", medida="escala"))
+    if variables:
+        res = g[variables].agg(FUNCIONES_AGREGAR[funcion]).reset_index(drop=True)
+        for v in variables:
+            nombre = f"{v}_{funcion}"
+            out[nombre] = res[v].values
+            nuevas.append(Variable(nombre=nombre, tipo="numerica", decimales=2, etiqueta=f"{funcion.capitalize()} de {etiqueta(ds, v).split(' — ')[-1]}"[:200], medida="escala"))
+    salida = Salida(titulo="Agregar", procedimiento="agregar", bloques=[
+        texto(f"Se abrió una base nueva con {len(out)} filas: una por cada grupo de {', '.join(por)}. La base original, con {len(ds.df)} casos, sigue disponible en la lista de conjuntos abiertos."),
+        tabla("Variables de la base agregada", ["Variable", "Contenido"], [[v.nombre, v.etiqueta or "Variable de segmentación"] for v in nuevas])])
+    return salida, out, nuevas
+
+
+def fundir(ds: Dataset, otra: Dataset, modo: str = "casos", clave: str = "") -> tuple[Salida, pd.DataFrame, list[Variable]]:
+    """Une dos bases abiertas: «casos» pone una debajo de la otra; «variables» le añade a esta las columnas de la otra por una clave común."""
+    if otra.id == ds.id:
+        raise ValueError("elija una base distinta de la que está abierta")
+    por_nombre = {v.nombre: v for v in otra.variables}
+    if modo == "casos":
+        comunes = [c for c in ds.df.columns if c in otra.df.columns]
+        if not comunes:
+            raise ValueError("las dos bases no tienen ninguna variable con el mismo nombre: no se pueden apilar")
+        out = pd.concat([ds.df, otra.df], ignore_index=True, sort=False)
+        variables = [v.model_copy(deep=True) for v in ds.variables] + [por_nombre[c].model_copy(deep=True) for c in otra.df.columns if c not in ds.df.columns]
+        solo = [c for c in ds.df.columns if c not in otra.df.columns] + [c for c in otra.df.columns if c not in ds.df.columns]
+        notas = [f"Variables comunes: {len(comunes)}."]
+        if solo:
+            notas.append("Variables que solo están en una de las dos bases (quedan sin dato en los casos de la otra): " + ", ".join(solo) + ".")
+        salida = Salida(titulo="Fundir archivos: añadir casos", procedimiento="fundir", bloques=[
+            texto(f"Se abrió una base nueva con {len(out)} casos: los {len(ds.df)} de {ds.nombre} y los {len(otra.df)} de {otra.nombre}. Las dos originales siguen disponibles."),
+            tabla("Resultado", ["", "Casos", "Variables"], [[ds.nombre, len(ds.df), len(ds.df.columns)], [otra.nombre, len(otra.df), len(otra.df.columns)], ["Base nueva", len(out), len(out.columns)]], notas=notas)])
+        return salida, out, variables
+    if modo != "variables":
+        raise ValueError(f"modo desconocido: {modo}")
+    clave = str(clave or "").strip()
+    if not clave:
+        raise ValueError("escriba la variable clave: la que identifica cada caso y existe en las dos bases (por ejemplo, id)")
+    if clave not in ds.df.columns or clave not in otra.df.columns:
+        raise ValueError(f"la variable clave «{clave}» debe existir en las dos bases")
+    if otra.df[clave].duplicated().any():
+        raise ValueError(f"en {otra.nombre} hay valores repetidos de «{clave}»: la clave debe identificar un solo caso en la base que aporta las variables")
+    nuevas = [c for c in otra.df.columns if c not in ds.df.columns]
+    if not nuevas:
+        raise ValueError("la otra base no tiene variables que esta no tenga")
+    out = ds.df.merge(otra.df[[clave] + nuevas], on=clave, how="left", sort=False)
+    con = int(ds.df[clave].isin(otra.df[clave]).sum())
+    variables = [v.model_copy(deep=True) for v in ds.variables] + [por_nombre[c].model_copy(deep=True) for c in nuevas]
+    salida = Salida(titulo="Fundir archivos: añadir variables", procedimiento="fundir", bloques=[
+        texto(f"Se abrió una base nueva con los {len(out)} casos de {ds.nombre} y {len(nuevas)} variables traídas de {otra.nombre} por la clave «{clave}». Las dos originales siguen disponibles."),
+        tabla("Emparejamiento por la clave", ["", "Casos"], [["Con pareja en la otra base", con], ["Sin pareja (quedan sin dato en las variables nuevas)", len(out) - con], ["Total", len(out)]],
+              notas=["Variables añadidas: " + ", ".join(nuevas) + "."])])
+    return salida, out, variables

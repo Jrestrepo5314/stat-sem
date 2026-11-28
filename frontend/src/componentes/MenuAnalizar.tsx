@@ -13,10 +13,11 @@ const plano = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g
 const SINONIMOS: Record<string, string> = {
   grafico: 'grafico histograma caja barras dispersion', graficos: 'grafico histograma caja barras dispersion', grafica: 'grafico histograma caja barras dispersion',
   normal: 'normalidad normal', relacion: 'relacion correlacion asociacion relacionadas', asociacion: 'relacion correlacion asociacion',
-  predecir: 'explicar predecir regresion', pronosticar: 'explicar predecir regresion', segmentar: 'grupos conglomerados', segmentos: 'grupos conglomerados',
+  predecir: 'explicar predecir regresion', pronosticar: 'pronostico pronosticar serie predecir regresion', segmentar: 'grupos conglomerados', segmentos: 'grupos conglomerados',
   cluster: 'conglomerados', clusters: 'conglomerados', confiabilidad: 'fiabilidad cronbach', consistencia: 'fiabilidad cronbach', cuestionario: 'escala factorial fiabilidad',
   riesgo: 'montecarlo incertidumbre', incertidumbre: 'montecarlo incertidumbre', probabilidad: 'bayes probabilidad proporcion', antes: 'relacionadas mediciones antes',
-  despues: 'relacionadas mediciones despues', porcentaje: 'proporcion porcentaje frecuencias', dimensiones: 'factorial dimensiones', atipicos: 'atipicos caja explorar',
+  despues: 'relacionadas mediciones despues', pronostico: 'pronostico pronosticar serie',
+  tendencia: 'serie pronostico', covariable: 'ancova covariables', controlar: 'ancova parciales covariables', clasificar: 'discriminante conglomerados clasificar', porcentaje: 'proporcion porcentaje frecuencias', dimensiones: 'factorial dimensiones', atipicos: 'atipicos caja explorar',
 }
 
 function puntaje(p: Procedimiento, palabras: string[]): number {
