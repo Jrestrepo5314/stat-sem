@@ -63,7 +63,8 @@ def _juicio(alfa: float, cr: float, ave: float, k: int) -> str:
         partes.append("validez convergente adecuada" if ave >= 0.5 else "validez convergente débil (AVE < 0.50)")
     if k < 3:
         partes.append("menos de tres ítems")
-    return "; ".join(partes).capitalize() if partes else ""
+    t = "; ".join(partes)
+    return t[:1].upper() + t[1:]  # sin capitalize(): bajaría «AVE» y «CR» a minúscula
 
 
 def _correlaciones_implicadas(est: pd.DataFrame, nombres: list[str]) -> pd.DataFrame | None:
@@ -164,7 +165,8 @@ def bloques_estructura(modelo, est: pd.DataFrame) -> list:
             directo = coef.get((x, y))
             total_std = a_std * b_std + (directo[2] if directo else 0)
             tipo = ("Mediación parcial" if directo and not math.isnan(p) and p < 0.05 else
-                    "Mediación total (no hay ruta directa en el modelo)" if not directo and not math.isnan(p) and p < 0.05 else
+                    "Efecto indirecto significativo; el modelo no incluye la ruta directa, así que no se puede afirmar mediación total: "
+                    "añádala y compruebe que no es significativa" if not directo and not math.isnan(p) and p < 0.05 else
                     "Sin efecto indirecto significativo")
             indirectos.append([f"{x} → {m} → {y}", ind, a_std * b_std, se, z, p_valor(p),
                                directo[2] if directo else None, total_std, tipo])

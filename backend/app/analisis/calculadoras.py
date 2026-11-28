@@ -48,7 +48,8 @@ def bayes_prueba(prevalencia=1, sensibilidad=90, especificidad=90, poblacion=100
         p, se, es = _prob(prevalencia, "la probabilidad previa"), _prob(sensibilidad, "la sensibilidad"), _prob(especificidad, "la especificidad")
         n = int(float(poblacion))
     except ValueError as e:
-        return _error(titulo, proc, str(e).capitalize() + ".")
+        m = str(e)
+        return _error(titulo, proc, m[:1].upper() + m[1:] + ".")
     if n < 100:
         return _error(titulo, proc, "La población de referencia debe ser de al menos 100 casos.")
     vp, fn = n * p * se, n * p * (1 - se)
