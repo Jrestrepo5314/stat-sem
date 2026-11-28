@@ -130,6 +130,10 @@ def bayes_hipotesis(hipotesis: str = "") -> Salida:
 
 
 # ---------------------------------------------------------------- Montecarlo
+PASOS_ARANA = [-0.2, -0.1, 0.0, 0.1, 0.2]          # los mismos pasos del Simulador Empresarial
+COLORES_ARANA = ["#2b6ca3", "#c0392b", "#2e8b57", "#d68910", "#7d3c98", "#17a2b8", "#8a6d3b", "#555f6b"]
+MI_LEYENDA = 74
+
 DISTRIBUCIONES = {
     "normal": "normal(media, desviación)", "triangular": "triangular(mínimo, más probable, máximo)", "uniforme": "uniforme(mínimo, máximo)",
     "pert": "pert(mínimo, más probable, máximo)", "lognormal": "lognormal(media, desviación)", "poisson": "poisson(eventos esperados)",
@@ -272,9 +276,11 @@ def montecarlo(modelo: str = "", iteraciones=10000, semilla=2026, umbral="") -> 
         return _error(titulo, proc, "El modelo admite hasta 60 líneas.")
     m = _Modelo(n, sem)
     definiciones: dict[str, str] = {}
+    arboles: list[tuple[str, ast.Expression]] = []
     for i, linea in lineas:
         try:
             nombre, arbol = _parsear(linea)
+            arboles.append((nombre, arbol))
             if nombre in m.valores:
                 raise ValueError(f"«{nombre}» ya estaba definida")
             m.usa_azar = False
@@ -352,4 +358,44 @@ def montecarlo(modelo: str = "", iteraciones=10000, semilla=2026, umbral="") -> 
         lz.p.append(f'<line x1="{lz.px(0):.1f}" y1="{lz.py(0.4):.1f}" x2="{lz.px(0):.1f}" y2="{lz.py(len(sens) + 0.6):.1f}" stroke="{TINTA}" stroke-width="1"/>')
         bloques.append(figura("Gráfico de tornado", lz.svg("Sensibilidad del resultado a cada variable de entrada"),
                               ["Barras largas: las variables donde conviene invertir en reducir la incertidumbre. Azul: relación directa; rojo: inversa."]))
+    # gráfico de araña: cada entrada se mueve de −20 % a +20 % de su valor central, con las demás quietas en el suyo
+    centrales = {a: float(np.mean(m.valores[a])) for a in m.aleatorias}
+
+    def resultado_con(fijos: dict[str, float]) -> float:
+        mm = _Modelo(1, sem)
+        for nombre, arbol in arboles:
+            mm.valores[nombre] = np.array([fijos[nombre]]) if nombre in fijos else np.broadcast_to(np.asarray(mm.evaluar(arbol), dtype=float), (1,)).copy()
+        return float(mm.valores[resultado][0])
+
+    try:
+        base = resultado_con(centrales)
+        series = []
+        for a, _ in sens[:8]:
+            if centrales[a] == 0:
+                continue
+            ys = [resultado_con({**centrales, a: centrales[a] * (1 + paso)}) for paso in PASOS_ARANA]
+            if all(np.isfinite(ys)):
+                series.append((a, ys))
+        if series and np.isfinite(base):
+            bloques.append(tabla("Sensibilidad: el resultado al mover cada variable", ["Variable de entrada", "Valor central"] + [f"{int(100 * x):+d} %" for x in PASOS_ARANA] + ["Amplitud"],
+                                 [[a, centrales[a]] + ys + [max(ys) - min(ys)] for a, ys in series],
+                                 notas=[f"Cada fila mueve UNA variable desde −20 % hasta +20 % de su valor central y deja las demás en el suyo. Con todas en su valor central, {resultado} = {_n(base)}.",
+                                        "La amplitud es la diferencia entre el resultado más alto y el más bajo de la fila: a mayor amplitud, más sensible es el resultado a esa variable."]))
+            todos = [y for _, ys in series for y in ys]
+            margen = (max(todos) - min(todos)) * 0.08 or 1
+            lz = _Lienzo(-22, 22, min(todos) - margen, max(todos) + margen, "Cambio en la variable de entrada (%)", resultado)
+            lz.p.append(f'<line x1="{lz.px(0):.1f}" y1="{lz.py(lz.y0):.1f}" x2="{lz.px(0):.1f}" y2="{lz.py(lz.y1):.1f}" stroke="{TINTA}" stroke-width="1" stroke-dasharray="3 4"/>')
+            for k, (a, ys) in enumerate(series):
+                color = COLORES_ARANA[k % len(COLORES_ARANA)]
+                pts = " ".join(f"{lz.px(100 * x):.1f},{lz.py(y):.1f}" for x, y in zip(PASOS_ARANA, ys))
+                lz.p.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2.2"><title>{a}</title></polyline>')
+                for x, y in zip(PASOS_ARANA, ys):
+                    lz.p.append(f'<circle cx="{lz.px(100 * x):.1f}" cy="{lz.py(y):.1f}" r="3.2" fill="{color}"><title>{a} {int(100 * x):+d} %: {_n(y)}</title></circle>')
+                lz.p.append(f'<rect x="{MI_LEYENDA}" y="{22 + 16 * k}" width="12" height="4" fill="{color}"/>')
+                lz.p.append(f'<text x="{MI_LEYENDA + 17}" y="{27 + 16 * k}" font-size="11" fill="{TINTA}">{a}</text>')
+            bloques.append(figura("Gráfico de araña", lz.svg(f"Resultado al mover cada variable de entrada entre −20 % y +20 %"),
+                                  ["Cada línea es una variable de entrada. Las más inclinadas son las que más mueven el resultado; una línea casi horizontal apenas influye. "
+                                   "Si una línea se curva, el efecto no es proporcional."]))
+    except ValueError:
+        pass        # un modelo que no se deja recalcular con valores fijos se queda sin araña; lo demás ya está en la salida
     return Salida(titulo=titulo, procedimiento=proc, bloques=bloques)

@@ -21,6 +21,7 @@ class Dataset:
     df: pd.DataFrame
     variables: list[Variable] = field(default_factory=list)
     propietario: str = "anon"     # identificador del navegador que lo subió: nadie más lo ve
+    peso: str | None = None       # variable de ponderación (frecuencias), como «Ponderar casos» de SPSS
 
     def resumen(self) -> ResumenDataset:
         return ResumenDataset(id=self.id, nombre=self.nombre,

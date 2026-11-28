@@ -336,3 +336,50 @@ def fundir(ds: Dataset, otra: Dataset, modo: str = "casos", clave: str = "") -> 
         tabla("Emparejamiento por la clave", ["", "Casos"], [["Con pareja en la otra base", con], ["Sin pareja (quedan sin dato en las variables nuevas)", len(out) - con], ["Total", len(out)]],
               notas=["Variables añadidas: " + ", ".join(nuevas) + "."])])
     return salida, out, variables
+
+
+MAX_CASOS_PONDERADOS = 2_000_000
+
+
+def ponderar_casos(ds: Dataset, variable: str = "") -> Salida:
+    """Activa o quita la ponderación. El peso es una FRECUENCIA: cuántos casos reales representa cada fila."""
+    variable = str(variable or "").strip()
+    if not variable:
+        antes = getattr(ds, "peso", None)
+        ds.peso = None
+        return Salida(titulo="Ponderar casos", procedimiento="ponderar_casos", bloques=[
+            texto("Se quitó la ponderación: cada fila vuelve a contar como un caso." if antes else "La base no estaba ponderada.")])
+    if variable not in ds.df.columns:
+        raise ValueError(f"no existe la variable {variable}")
+    w = pd.to_numeric(ds.perdidos_como_nan([variable])[variable], errors="coerce")
+    validos = w[(w > 0) & w.notna()]
+    if validos.empty:
+        raise ValueError(f"{variable} no tiene valores positivos: no sirve como peso")
+    total = float(validos.round().sum())
+    if total > MAX_CASOS_PONDERADOS:
+        raise ValueError(f"los pesos suman {total:,.0f} casos, más de los {MAX_CASOS_PONDERADOS:,} que admite la aplicación. Si son factores de expansión de una encuesta, divídalos por una constante con «Calcular variable»")
+    ds.peso = variable
+    fuera = int(len(w) - len(validos))
+    decimales = bool((validos != validos.round()).any())
+    bloques = [texto(f"La base quedó ponderada por {variable}. Desde ahora todos los análisis cuentan cada fila tantas veces como diga su peso, hasta que la quite en Datos → Ponderar casos."),
+               tabla("Ponderación", ["", "Valor"], [["Filas de la base", len(ds.df)], ["Filas con peso positivo", len(validos)], ["Filas que no entran (peso cero, negativo o sin dato)", fuera],
+                                                    ["Casos ponderados (suma de los pesos)", total]],
+                     notas=["El peso se trata como una frecuencia, igual que en SPSS: una fila con peso 3 equivale a tres casos idénticos."])]
+    if decimales:
+        bloques.append(texto("Hay pesos con decimales: se redondean al entero más cercano (un peso menor que 0.5 deja la fila por fuera). "
+                             "Para factores de expansión con decimales, los errores típicos de esta aplicación son aproximados.", "aviso"))
+    return Salida(titulo="Ponderar casos", procedimiento="ponderar_casos", bloques=bloques)
+
+
+def base_ponderada(ds: Dataset) -> tuple[Dataset, str]:
+    """Copia de la base con cada fila repetida según su peso (redondeado). Es exactamente lo que significa un peso de frecuencia."""
+    w = pd.to_numeric(ds.perdidos_como_nan([ds.peso])[ds.peso], errors="coerce").round()
+    w = w.where(w > 0).fillna(0).astype(int)
+    total = int(w.sum())
+    if total == 0:
+        raise ValueError(f"con el peso {ds.peso} no queda ningún caso: quite la ponderación en Datos → Ponderar casos")
+    if total > MAX_CASOS_PONDERADOS:
+        raise ValueError(f"los pesos suman {total:,} casos, más de los que admite la aplicación")
+    df = ds.df.loc[ds.df.index.repeat(w.values)].reset_index(drop=True)
+    copia = Dataset(id=ds.id, nombre=ds.nombre, df=df, variables=ds.variables, propietario=ds.propietario)
+    return copia, f"Casos ponderados por {ds.peso}: {len(ds.df):,} filas representan {total:,} casos. Para quitar la ponderación: Datos → Ponderar casos."

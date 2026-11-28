@@ -16,7 +16,7 @@ from .almacen import almacen
 from . import diccionario as dic
 from .analisis import CALCULADORAS, PROCEDIMIENTOS
 from .io_datos import a_json_seguro, escribir_csv, escribir_sav, leer_archivo
-from .modelos import EdicionCelda, PaginaFilas, ResumenDataset, Salida, Variable
+from .modelos import EdicionCelda, PaginaFilas, ResumenDataset, Salida, Variable, BloqueTexto
 
 router = APIRouter(prefix="/api")
 
@@ -162,7 +162,7 @@ def nuevo(nombre: str = "Sin título", filas: int = 0, cliente: str = Cliente):
 @router.get("/datasets/{id}")
 def detalle(id: str, cliente: str = Cliente) -> dict[str, Any]:
     ds = _ds(id, cliente)
-    return {"resumen": ds.resumen(), "variables": ds.variables}
+    return {"resumen": ds.resumen(), "variables": ds.variables, "peso": getattr(ds, "peso", None)}
 
 
 @router.get("/datasets/{id}/diagnostico")
@@ -373,6 +373,15 @@ def analizar(id: str, procedimiento: str, parametros: dict[str, Any], cliente: s
     if extra:
         raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
     try:
+        peso = getattr(ds, "peso", None)
+        if peso and peso in ds.df.columns:
+            if str(parametros.get("guardar_como") or "").strip():
+                raise HTTPException(400, "Con la base ponderada no se puede guardar una variable nueva: quite la ponderación (Datos → Ponderar casos), guarde el conglomerado y vuelva a ponderar.")
+            from .transformar import base_ponderada
+            copia, nota = base_ponderada(ds)
+            salida = fn(copia, **parametros)
+            salida.bloques.insert(0, BloqueTexto(texto=nota, nivel="aviso"))
+            return salida
         salida = fn(ds, **parametros)
         if str(parametros.get("guardar_como") or "").strip():      # el análisis añadió una variable a la base
             almacen.guardar(ds)
@@ -404,7 +413,7 @@ def transformar(id: str, accion: str, parametros: dict[str, Any], cliente: str =
     from . import transformar as tr
     ds = _ds(id, cliente)
     acciones = {"calcular_variable": tr.calcular_variable, "recodificar": tr.recodificar, "ordenar_casos": tr.ordenar_casos, "seleccionar_casos": tr.seleccionar_casos,
-                "agregar": tr.agregar, "fundir": tr.fundir}
+                "agregar": tr.agregar, "fundir": tr.fundir, "ponderar_casos": tr.ponderar_casos}
     fn = acciones.get(accion)
     if fn is None:
         raise HTTPException(404, f"Transformación desconocida: {accion}")

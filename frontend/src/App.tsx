@@ -24,6 +24,7 @@ export default function App() {
   const [datasets, setDatasets] = useState<ResumenDataset[]>([])
   const [activo, setActivo] = useState<ResumenDataset | null>(null)
   const [variables, setVariables] = useState<Variable[]>([])
+  const [peso, setPeso] = useState<string | null>(null)       // variable de ponderación de la base abierta
   const [version, setVersion] = useState(0)
   const [pestana, setPestana] = useState<'datos' | 'variables'>('datos')
   const [conEtiquetas, setConEtiquetas] = useState(false)
@@ -53,7 +54,7 @@ export default function App() {
   const abrirDataset = useCallback(async (id: string) => {
     try {
       const d = await api.detalle(id)
-      setActivo(d.resumen); setVariables(d.variables); setVersion((v) => v + 1)
+      setActivo(d.resumen); setVariables(d.variables); setPeso(d.peso ?? null); setVersion((v) => v + 1)
     } catch (e) { avisar((e as Error).message) }
   }, [avisar])
 
@@ -237,6 +238,7 @@ export default function App() {
                 <button className={pestana === 'variables' ? 'activa' : ''} onClick={() => setPestana('variables')}>Vista de variables</button>
                 <span className="espacio" />
                 <span className="tenue">{activo.nombre} · {activo.n_filas} casos · {activo.n_variables} variables</span>
+                {peso && <button className="chip-peso" title="Todos los análisis cuentan cada fila según este peso. Clic para cambiarlo o quitarlo." onClick={() => setDialogo('ponderar_casos')}>⚖ Ponderado por {peso}</button>}
               </div>
               {pestana === 'datos'
                 ? <VistaDatos id={activo.id} variables={variables} version={version} conEtiquetas={conEtiquetas} onFilaActiva={setFilaActiva} onError={avisar} />

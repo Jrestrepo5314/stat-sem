@@ -45,7 +45,7 @@ export const api = {
   nuevoDataset: (nombre = 'Sin título') =>
     pedir<ResumenDataset>(`/datasets/nuevo?nombre=${encodeURIComponent(nombre)}`, { method: 'POST' }),
 
-  detalle: (id: string) => pedir<{ resumen: ResumenDataset; variables: Variable[] }>(`/datasets/${id}`),
+  detalle: (id: string) => pedir<{ resumen: ResumenDataset; variables: Variable[]; peso?: string | null }>(`/datasets/${id}`),
 
   diagnostico: (id: string) => pedir<Diagnostico>(`/datasets/${id}/diagnostico`),
 

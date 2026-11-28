@@ -396,6 +396,13 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     ],
   },
   {
+    clave: 'ponderar_casos', titulo: 'Ponderar casos', menu: 'Transformar', transforma: true,
+    guia: { para: 'Hacer que cada fila cuente como varios casos: cuando la base viene resumida (una fila por combinación con su frecuencia) o trae un peso de frecuencia.', como: 'La variable numérica que dice cuántos casos representa cada fila. Para QUITAR la ponderación, deje el campo vacío y acepte.', ejemplo: 'una tabla con sexo, respuesta y «frecuencia»: pondere por frecuencia y haga la tabla cruzada.', lectura: 'Mientras esté activa, todos los análisis cuentan cada fila según su peso y lo avisan arriba de la salida. Los pesos con decimales se redondean; los factores de expansión de una encuesta grande hay que reescalarlos antes.' },
+    campos: [
+      { clave: 'variable', etiqueta: 'Variable de ponderación (vacío = quitar la ponderación)', tipo: 'variable', numerica: true },
+    ],
+  },
+  {
     clave: 'agregar', titulo: 'Agregar (una fila por grupo)', menu: 'Transformar', transforma: true,
     guia: { para: 'Resumir la base por grupos: de una fila por caso a una fila por sector, por ciudad o por año.', como: 'Las variables que forman los grupos y, si quiere, las variables numéricas que se resumen y con qué función.', ejemplo: 'por sector: número de empresas y promedio de ventas.', lectura: 'Se abre una base NUEVA con una fila por grupo; la original no se toca.' },
     campos: [

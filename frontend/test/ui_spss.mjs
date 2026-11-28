@@ -65,7 +65,7 @@ await page.screenshot({ path: `${OUT}/sp2_dialogo_montecarlo.png` })
 await aceptar()
 const mc = await ultima()
 debe(mc, ['Resultado: utilidad', 'Percentil 5', 'Percentil 95', 'Análisis de sensibilidad', 'Probabilidad de un resultado negativo'], 'Montecarlo')
-if (await figuras() !== 2) fallo('Montecarlo debe mostrar el histograma y el tornado')
+if (await figuras() !== 3) fallo('Montecarlo debe mostrar el histograma, el tornado y la araña')
 await page.evaluate(() => document.querySelector('.contenido-salidas').scrollTo(0, document.querySelector('.contenido-salidas').scrollHeight))
 await page.screenshot({ path: `${OUT}/sp3_montecarlo.png` })
 // un modelo mal escrito se explica en el propio cuadro o en la salida, sin romper la página

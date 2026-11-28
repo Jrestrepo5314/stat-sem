@@ -285,3 +285,6 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .guia-bloque.activo .tenue { color: #dbe7f1; }
 .guia-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
 .guia-acciones button { padding: 3px 10px; font-size: 12.5px; }
+
+/* aviso de base ponderada */
+.chip-peso { margin-left: 8px; padding: 1px 9px; font-size: 12px; border-radius: 10px; background: #fff3d6; border: 1px solid #e0b84c; color: #7a5200; }

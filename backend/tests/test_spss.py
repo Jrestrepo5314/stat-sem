@@ -302,7 +302,7 @@ def test_montecarlo_coincide_con_la_teoria_y_se_repite_con_la_semilla(cliente):
     assert s == _calcular(cliente, "montecarlo", modelo=MODELO, iteraciones=40000, semilla=7, umbral=0)
     otra = _calcular(cliente, "montecarlo", modelo=MODELO, iteraciones=40000, semilla=8, umbral=0)
     assert otra != s
-    assert [b["titulo"] for b in s["bloques"] if b["tipo"] == "figura"] == ["Distribución de utilidad", "Gráfico de tornado"]
+    assert [b["titulo"] for b in s["bloques"] if b["tipo"] == "figura"] == ["Distribución de utilidad", "Gráfico de tornado", "Gráfico de araña"]
 
 
 def test_montecarlo_las_distribuciones_del_simulador(cliente):

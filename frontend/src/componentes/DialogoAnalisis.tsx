@@ -106,7 +106,7 @@ export default function DialogoAnalisis({ clave, variables, bases = [], onEjecut
     for (const c of proc.campos) {
       const v = valores[c.clave]
       if (c.tipo === 'numero') params[c.clave] = aNumero(v)
-      else if (c.tipo === 'variable' && !v) continue
+      else if (c.tipo === 'variable' && !v) { if (proc.clave === 'ponderar_casos') params[c.clave] = ''; continue }
       else params[c.clave] = v
     }
     setOcupado(true)
