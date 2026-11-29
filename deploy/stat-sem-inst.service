@@ -1,0 +1,33 @@
+[Unit]
+Description=Estadistica SEM, edicion institucional (sem.xviaudeacademia.com)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=statsem
+Group=statsem
+WorkingDirectory=/opt/stat-sem/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=STATSEM_EDICION=institucional
+Environment=STATSEM_DATOS=/opt/stat-sem/backend/data/institucional
+ExecStart=/opt/stat-sem/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8790 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stat-sem-inst
+
+# Solo puede escribir en data/, donde guarda los conjuntos de datos de cada sesion.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/stat-sem/backend/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+MemoryMax=900M
+
+[Install]
+WantedBy=multi-user.target

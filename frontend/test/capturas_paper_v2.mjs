@@ -5,9 +5,9 @@ import { existsSync, mkdirSync } from 'node:fs'
 const URL = process.env.URL || 'https://sem.jarestrepo.com'
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync)
 const OUT = process.argv[2]; mkdirSync(OUT, { recursive: true })
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--window-size=1500,900'] })
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--window-size=2200,1000'] })
 const page = await browser.newPage()
-await page.setViewport({ width: 1500, height: 900, deviceScaleFactor: 2 })
+await page.setViewport({ width: 2200, height: 1000, deviceScaleFactor: 2 })
 page.on('dialog', (d) => d.accept())
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 const clicTexto = async (sel, texto) => {
@@ -31,6 +31,8 @@ for (const b of await page.$$('.salida .bloque')) {
   const t = await b.evaluate((e) => e.querySelector('h4')?.textContent ?? '')
   const n = Object.entries(nombres).find(([p]) => t.startsWith(p))
   if (!n) continue
+  // la lectura de la mediación es larga: solo en esa tabla se parte en varias líneas
+  if (n[1] === 'fig13_indirectos') await b.evaluate((e) => e.querySelectorAll('td:last-child, th:last-child').forEach((c) => { c.style.whiteSpace = 'normal'; c.style.minWidth = '320px'; c.style.maxWidth = '360px' }))
   await b.evaluate((e) => e.scrollIntoView({ block: 'start' })); await espera(250)
   await b.screenshot({ path: `${OUT}/${n[1]}.png` }); k++
 }

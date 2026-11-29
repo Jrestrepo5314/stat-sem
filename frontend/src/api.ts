@@ -79,4 +79,21 @@ export const api = {
 
   urlExportar: (id: string, formato: 'sav' | 'csv') =>
     `${BASE}/datasets/${id}/exportar?formato=${formato}&cliente=${encodeURIComponent(CLIENTE)}`,
+
+  /** Edición que corre (libre o institucional): registro, procedimientos ofrecidos y datos para donar. */
+  edicion: () => pedir<Edicion>('/edicion'),
+  autorizacion: () => pedir<{ version: string; texto: string }>('/autorizacion'),
+  registrar: (correo: string, nombre: string, acepta: boolean) =>
+    pedir<{ ok: boolean; baja?: string }>('/registro', json({ correo, nombre, acepta })),
 }
+
+export interface Edicion {
+  edicion: 'libre' | 'institucional'
+  registro: boolean
+  donacion: { breb: string; titular: string; paypal: string } | null
+  permitidos: string[] | null          // null = todos los procedimientos
+  url_institucional: string
+}
+
+/** ¿Este procedimiento está en la edición que corre? Sin datos de edición todavía, se deja pasar (el servidor decide). */
+export const ofrecido = (e: Edicion | null, clave: string) => !e?.permitidos || e.permitidos.includes(clave)

@@ -288,3 +288,23 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 
 /* aviso de base ponderada */
 .chip-peso { margin-left: 8px; padding: 1px 9px; font-size: 12px; border-radius: 10px; background: #fff3d6; border: 1px solid #e0b84c; color: #7a5200; }
+
+/* ---- edición libre / institucional: registro, donación y procedimientos de la edición institucional ---- */
+.boton-apoyo { border-color: #c2410c; color: #c2410c; white-space: nowrap; margin-left: 6px; }
+.boton-apoyo:hover:not(:disabled) { background: #fff4ed; border-color: #c2410c; }
+.sello-edicion { margin-left: 8px; padding: 3px 8px; border-radius: 10px; background: var(--acento-suave); color: var(--acento); font-size: 12px; white-space: nowrap; }
+.menu-item.institucional { opacity: 0.6; }
+.sello-inst { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: #fff4ed; color: #c2410c; font-size: 10.5px; vertical-align: middle; }
+.aviso-donacion { position: fixed; right: 16px; bottom: 16px; z-index: 40; max-width: 420px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  background: var(--panel); border: 1px solid #f5c9a8; border-left: 4px solid #c2410c; border-radius: 6px; padding: 10px 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+.aviso-donacion span { flex: 1 1 100%; line-height: 1.4; }
+.modal-registro { max-width: 520px; display: flex; flex-direction: column; gap: 10px; }
+.modal-registro label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.modal-registro label input[type=email], .modal-registro label input[type=text] { font-weight: 400; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 4px; }
+.modal-registro .casilla { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; line-height: 1.45; }
+.modal-registro .casilla input { margin-top: 3px; }
+.modal-donacion { max-width: 500px; }
+.donacion-medio { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--linea); border-radius: 6px; }
+.donacion-llave { display: flex; align-items: center; gap: 10px; }
+.donacion-llave .mono { font-family: Consolas, monospace; font-size: 18px; letter-spacing: .5px; }
+.boton-enlace { display: inline-block; text-decoration: none; text-align: center; padding: 6px 12px; border-radius: 4px; background: var(--acento); color: #fff; align-self: flex-start; }

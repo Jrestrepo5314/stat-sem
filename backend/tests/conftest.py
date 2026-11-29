@@ -1,5 +1,12 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
+
+# Las pruebas existentes recorren todos los procedimientos: corren como edición institucional, con los datos
+# (sesiones y suscriptores) en una carpeta temporal. La edición libre se prueba aparte en test_edicion.py.
+os.environ.setdefault("STATSEM_EDICION", "institucional")
+os.environ.setdefault("STATSEM_DATOS", tempfile.mkdtemp(prefix="statsem_"))
 
 import pytest
 from fastapi.testclient import TestClient

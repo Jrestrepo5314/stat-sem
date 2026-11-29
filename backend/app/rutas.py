@@ -9,10 +9,12 @@ from typing import Any
 import httpx
 import pandas as pd
 from fastapi import APIRouter, Header, HTTPException, Query, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from .almacen import almacen
+from . import edicion as ed
+from . import suscriptores as sus
 from . import diccionario as dic
 from .analisis import CALCULADORAS, PROCEDIMIENTOS
 from .io_datos import a_json_seguro, escribir_csv, escribir_sav, leer_archivo
@@ -368,6 +370,8 @@ def analizar(id: str, procedimiento: str, parametros: dict[str, Any], cliente: s
     fn = PROCEDIMIENTOS.get(procedimiento)
     if fn is None:
         raise HTTPException(404, f"Procedimiento desconocido: {procedimiento}")
+    if not ed.permitido(procedimiento):
+        raise HTTPException(403, ed.mensaje_bloqueo(procedimiento))
     permitidos = set(inspect.signature(fn).parameters) - {"ds"}
     extra = set(parametros) - permitidos
     if extra:
@@ -398,6 +402,8 @@ def calcular(procedimiento: str, parametros: dict[str, Any], cliente: str = Clie
     fn = CALCULADORAS.get(procedimiento)
     if fn is None:
         raise HTTPException(404, f"Calculadora desconocida: {procedimiento}")
+    if not ed.permitido(procedimiento):
+        raise HTTPException(403, ed.mensaje_bloqueo(procedimiento))
     extra = set(parametros) - set(inspect.signature(fn).parameters)
     if extra:
         raise HTTPException(400, f"Parámetros no reconocidos: {', '.join(sorted(extra))}")
@@ -417,6 +423,8 @@ def transformar(id: str, accion: str, parametros: dict[str, Any], cliente: str =
     fn = acciones.get(accion)
     if fn is None:
         raise HTTPException(404, f"Transformación desconocida: {accion}")
+    if not ed.permitido(accion):
+        raise HTTPException(403, ed.mensaje_bloqueo(accion))
     base = ds.nombre.rsplit(".", 1)[0]
     if accion == "fundir":      # la otra base llega por su identificador y debe ser del mismo usuario
         parametros = dict(parametros)
@@ -438,3 +446,44 @@ def transformar(id: str, accion: str, parametros: dict[str, Any], cliente: str =
         raise HTTPException(400, f"No se pudo hacer la transformación: {e}")
     almacen.guardar(ds)
     return {"salida": salida, "dataset_id": ds.id}
+
+
+# ---------------------------------------------------------------- edición, registro y baja
+@router.get("/edicion")
+def edicion():
+    """Edición que corre (libre o institucional), si pide registro, qué procedimientos ofrece y cómo donar."""
+    return ed.resumen()
+
+
+class Registro(BaseModel):
+    correo: str
+    nombre: str = ""
+    acepta: bool = False
+
+
+@router.post("/registro")
+def registro(datos: Registro, cliente: str = Cliente):
+    """Registro de la edición libre: correo y autorización de datos (incluye el boletín)."""
+    if not ed.resumen()["registro"]:
+        return {"ok": True}
+    try:
+        return sus.registrar(datos.correo, datos.nombre, datos.acepta, cliente)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/autorizacion")
+def autorizacion():
+    return {"version": sus.VERSION_AUTORIZACION, "texto": sus.TEXTO_AUTORIZACION}
+
+
+@router.get("/baja", response_class=HTMLResponse)
+def baja(correo: str = Query(...), firma: str = Query(...)):
+    """Enlace de cada correo del boletín: da de baja sin pedir cuenta ni clave."""
+    try:
+        ok = sus.dar_de_baja(correo, firma)
+    except ValueError:
+        ok = False
+    texto = ("Listo: su correo se dio de baja y no recibirá más el boletín." if ok
+             else "El enlace no es válido. Escríbanos a jrestrepo@tdea.edu.co y lo damos de baja a mano.")
+    return f"<!doctype html><meta charset='utf-8'><title>Baja del boletín</title><body style='font-family:sans-serif;max-width:560px;margin:60px auto;line-height:1.5'><h2>Estadística · SEM</h2><p>{texto}</p></body>"

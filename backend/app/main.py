@@ -20,7 +20,7 @@ async def cabeceras_seguridad(request, call_next):
     """La app se incrusta en el tutor del libro (iframe): solo desde los sitios del autor."""
     respuesta = await call_next(request)
     respuesta.headers["Content-Security-Policy"] = (
-        "frame-ancestors 'self' https://*.jarestrepo.com http://localhost:* http://127.0.0.1:*"
+        "frame-ancestors 'self' https://*.jarestrepo.com https://*.xviaudeacademia.com https://xviaudeacademia.com http://localhost:* http://127.0.0.1:*"
     )
     respuesta.headers["X-Content-Type-Options"] = "nosniff"
     respuesta.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"

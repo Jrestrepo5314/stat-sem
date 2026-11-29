@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, ofrecido, type Edicion } from './api'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from './pantallaCompleta'
 import { PROCEDIMIENTOS } from './procedimientos'
 import MenuAnalizar from './componentes/MenuAnalizar'
@@ -11,6 +11,8 @@ import type { ResumenDataset, Salida, Variable } from './tipos'
 import DialogoAnalisis from './componentes/DialogoAnalisis'
 import LienzoSEM from './componentes/LienzoSEM'
 import ModalCita from './componentes/ModalCita'
+import ModalDonacion from './componentes/ModalDonacion'
+import ModalRegistro, { yaRegistrado } from './componentes/ModalRegistro'
 import type { Posiciones } from './sem/disposicion'
 import type { BloqueGrafo } from './tipos'
 import Resultados from './componentes/Resultados'
@@ -39,6 +41,12 @@ export default function App() {
   const [mensaje, setMensaje] = useState<{ texto: string; tipo: 'error' | 'info' } | null>(null)
   const [filaActiva, setFilaActiva] = useState<number | null>(null)
   const [anchoResultados, setAnchoResultados] = useState(46)
+  // edición libre o institucional: registro, procedimientos ofrecidos y donación
+  const [edicion, setEdicion] = useState<Edicion | null>(null)
+  const [registrado, setRegistrado] = useState(yaRegistrado())
+  const [verDonacion, setVerDonacion] = useState(false)
+  const [avisoDonacion, setAvisoDonacion] = useState(false)
+  useEffect(() => { api.edicion().then(setEdicion).catch(() => setEdicion(null)) }, [])
   const inputArchivo = useRef<HTMLInputElement>(null)
   const arrastrando = useRef(false)
 
@@ -136,6 +144,8 @@ export default function App() {
     s.id = ++contadorSalidas
     s.hora = new Date().toLocaleTimeString('es-CO')
     setSalidas((prev) => [...prev, s])
+    // edición libre: una invitación discreta a apoyar la app, al tercer análisis y luego cada quince
+    if (edicion?.donacion && (contadorSalidas === 3 || contadorSalidas % 15 === 0)) setAvisoDonacion(true)
     if (procedimiento === 'sem') {
       const g = s.bloques.find((b) => b.tipo === 'grafo') as BloqueGrafo | undefined
       setUltimoGrafo(g ?? null)
@@ -196,19 +206,24 @@ export default function App() {
           {menu('Datos', <>
             <div className="menu-grupo">
               <div className="menu-titulo">Transformar</div>
-              {PROCEDIMIENTOS.filter((p) => p.transforma).map((p) => item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos))}
+              {PROCEDIMIENTOS.filter((p) => p.transforma).map((p) => ofrecido(edicion, p.clave)
+                ? item(p.titulo + '…', () => setDialogo(p.clave), !hayDatos)
+                : <button key={p.clave} className="menu-item institucional" disabled title="Disponible en la edición institucional">{p.titulo}… <span className="sello-inst">institucional</span></button>)}
             </div>
             {item('Insertar caso', insertarFila, !hayDatos)}
             {item('Eliminar caso seleccionado', borrarFila, !hayDatos || filaActiva === null)}
             {item(conEtiquetas ? 'Mostrar valores' : 'Mostrar etiquetas de valor', () => setConEtiquetas(!conEtiquetas), !hayDatos)}
           </>)}
-          {menu('Analizar', <MenuAnalizar hayDatos={hayDatos} onElegir={(c) => { setDialogo(c); setMenuAbierto(null) }} />, 'ancho')}
+          {menu('Analizar', <MenuAnalizar hayDatos={hayDatos} ofrecido={(c) => ofrecido(edicion, c)} urlInstitucional={edicion?.url_institucional}
+            onElegir={(c) => { setDialogo(c); setMenuAbierto(null) }} />, 'ancho')}
           {menu('SEM', <>
-            {item('Construir un modelo (asistente paso a paso)…', () => setLienzoSEM(true), !hayDatos)}
-            {item('Ejemplo guiado: clima → compromiso → desempeño', () => abrirEjemplo('encuesta_demo', true))}
+            {item('Construir un modelo (asistente paso a paso)…', () => setLienzoSEM(true), !hayDatos || !ofrecido(edicion, 'sem'))}
+            {item('Ejemplo guiado: clima → compromiso → desempeño', () => abrirEjemplo('encuesta_demo', true), !ofrecido(edicion, 'sem'))}
           </>)}
         </nav>
         <button className="boton-cita" onClick={() => setVerCita(true)} title="La referencia para su trabajo de grado o su artículo">Cómo citar</button>
+        {edicion?.donacion && <button className="boton-apoyo" onClick={() => setVerDonacion(true)} title="La app es gratuita: ayuda a mantenerla">♥ Apoya la app</button>}
+        {edicion?.edicion === 'institucional' && <span className="sello-edicion" title="Edición institucional: todos los procedimientos">Edición institucional</span>}
         <div className="selector-datasets">
           <select value={activo?.id ?? ''} onChange={(e) => e.target.value && abrirDataset(e.target.value)}>
             <option value="">— conjuntos abiertos —</option>
@@ -228,6 +243,13 @@ export default function App() {
       </header>
 
       {mensaje && <div className={`mensaje ${mensaje.tipo}`}>{mensaje.texto}</div>}
+      {avisoDonacion && edicion?.donacion && (
+        <div className="aviso-donacion">
+          <span>¿Te está sirviendo Estadística · SEM? Es gratuita y sin publicidad: puedes ayudar a mantenerla.</span>
+          <button className="primario" onClick={() => { setVerDonacion(true); setAvisoDonacion(false) }}>Apoyar</button>
+          <button onClick={() => setAvisoDonacion(false)}>Ahora no</button>
+        </div>
+      )}
 
       <main className="cuerpo" style={{ gridTemplateColumns: `1fr 6px ${anchoResultados}%` }}>
         <section className="editor">
@@ -265,6 +287,8 @@ export default function App() {
       </main>
 
       {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
+      {verDonacion && edicion?.donacion && <ModalDonacion donacion={edicion.donacion} onCerrar={() => setVerDonacion(false)} />}
+      {edicion?.registro && !registrado && <ModalRegistro urlInstitucional={edicion.url_institucional} onListo={() => setRegistrado(true)} />}
       {dialogo && (activo || esCalculadora(dialogo)) && (
         <DialogoAnalisis clave={dialogo} variables={variables} bases={datasets.filter((d) => d.id !== activo?.id)} onCerrar={() => setDialogo(null)}
           onEjecutar={(p) => ejecutar(dialogo, p)} />

@@ -15,7 +15,7 @@ from ..almacen import Dataset
 from ..formato import etiqueta, etiqueta_valor, p_valor, tabla, texto
 from ..modelos import Salida
 
-NOTA_D = "d de Cohen: alrededor de 0.2 es un efecto pequeño; 0,5, mediano; 0.8 o más, grande. La g de Hedges corrige el sesgo en muestras pequeñas."
+NOTA_D = "d de Cohen: alrededor de 0.2 es un efecto pequeño; 0.5, mediano; 0.8 o más, grande. La g de Hedges corrige el sesgo en muestras pequeñas."
 
 
 def magnitud(d: float) -> str:

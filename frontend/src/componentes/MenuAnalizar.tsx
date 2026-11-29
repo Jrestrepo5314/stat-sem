@@ -4,6 +4,9 @@ import { MENUS_ANALIZAR, PROCEDIMIENTOS, type Procedimiento } from '../procedimi
 interface Props {
   hayDatos: boolean
   onElegir: (clave: string) => void
+  /** ¿El procedimiento está en la edición que corre? Los que no, se ven apagados con el sello «institucional». */
+  ofrecido?: (clave: string) => boolean
+  urlInstitucional?: string
 }
 
 /** Sin tildes ni mayúsculas, para que «analisis» encuentre «análisis». */
@@ -42,29 +45,36 @@ function Titulo({ texto }: { texto: string }) {
  * Menú Analizar en un panel ancho: las familias de análisis van en columnas (se ven todas sin desplazarse) y arriba hay
  * un buscador que entiende lo que el usuario quiere hacer («comparar dos grupos», «normalidad», «riesgo»).
  */
-export default function MenuAnalizar({ hayDatos, onElegir }: Props) {
+export default function MenuAnalizar({ hayDatos, onElegir, ofrecido = () => true, urlInstitucional }: Props) {
   const [busca, setBusca] = useState('')
   const analisis = useMemo(() => PROCEDIMIENTOS.filter((p) => !p.transforma), [])
   const palabras = plano(busca).split(/[^a-z0-9ñ]+/).filter((w) => w.length > 2 && !['para', 'que', 'los', 'las', 'una', 'uno', 'con', 'por', 'como', 'quiero', 'hacer', 'entre', 'del'].includes(w))
   const hallados = palabras.length
     ? analisis.map((p) => ({ p, s: puntaje(p, palabras) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.p)
     : []
-  const boton = (p: Procedimiento, conDescripcion = false) => (
-    <button key={p.clave} className={`menu-item ${conDescripcion ? 'con-descripcion' : ''}`} disabled={!hayDatos && !p.sinDatos} title={p.guia?.para}
+  const boton = (p: Procedimiento, conDescripcion = false) => {
+    const enEdicion = ofrecido(p.clave)
+    return (
+    <button key={p.clave} className={`menu-item ${conDescripcion ? 'con-descripcion' : ''} ${enEdicion ? '' : 'institucional'}`}
+      disabled={!enEdicion || (!hayDatos && !p.sinDatos)} title={enEdicion ? p.guia?.para : 'Disponible en la edición institucional'}
       onClick={() => onElegir(p.clave)}>
-      <Titulo texto={p.titulo} />
+      <Titulo texto={p.titulo} />{!enEdicion && <span className="sello-inst">institucional</span>}
       {conDescripcion && p.guia && <span className="descripcion">{p.menu} · {p.guia.para}</span>}
     </button>
-  )
+    )
+  }
   return (
     <div className="menu-analizar">
       <div className="menu-buscador" onClick={(e) => e.stopPropagation()}>
         <input type="text" autoFocus value={busca} onChange={(e) => setBusca(e.target.value)}
           placeholder="¿Qué quiere hacer? Por ejemplo: comparar dos grupos, normalidad, relación entre variables, riesgo…"
-          onKeyDown={(e) => { if (e.key === 'Enter' && hallados.length && (hayDatos || hallados[0].sinDatos)) onElegir(hallados[0].clave) }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && hallados.length && ofrecido(hallados[0].clave) && (hayDatos || hallados[0].sinDatos)) onElegir(hallados[0].clave) }} />
         {busca && <button className="enlace" onClick={() => setBusca('')}>borrar</button>}
       </div>
       {!hayDatos && <div className="menu-aviso">Abra una base de datos para usar los análisis. Bayes y Montecarlo funcionan sin datos.</div>}
+      {urlInstitucional && PROCEDIMIENTOS.some((p) => !ofrecido(p.clave)) && (
+        <div className="menu-aviso">Los marcados «institucional» están en la <a href={urlInstitucional} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>edición institucional</a>; esta edición libre trae los del curso básico.</div>
+      )}
       {palabras.length > 0 ? (
         <div className="menu-hallados">
           {hallados.length ? hallados.slice(0, 8).map((p) => boton(p, true))

@@ -1,6 +1,7 @@
 """Almacén de datasets en memoria, con copia en disco para sobrevivir a reinicios."""
 from __future__ import annotations
 
+import os
 import pickle
 import time
 import uuid
@@ -11,7 +12,8 @@ import pandas as pd
 
 from .modelos import ResumenDataset, Variable
 
-CARPETA = Path(__file__).resolve().parent.parent / "data" / "sesiones"
+# STATSEM_DATOS separa los datos de cada edición cuando las dos corren en el mismo servidor
+CARPETA = Path(os.environ.get("STATSEM_DATOS") or (Path(__file__).resolve().parent.parent / "data")) / "sesiones"
 
 
 @dataclass

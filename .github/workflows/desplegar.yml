@@ -47,7 +47,8 @@ jobs:
       - name: Subir
         run: |
           rsync -az --delete -e "ssh -i ~/.ssh/vps" \
-            --exclude 'data/sesiones' --exclude '__pycache__' --exclude '.pytest_cache' \
+            --exclude 'data/sesiones' --exclude 'data/institucional' --exclude 'data/suscriptores.jsonl' --exclude 'data/secreto_baja.txt' \
+            --exclude '__pycache__' --exclude '.pytest_cache' \
             backend/app backend/scripts backend/tests backend/requirements.txt backend/data \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/stat-sem/backend/"
           rsync -az --delete -e "ssh -i ~/.ssh/vps" frontend/dist "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/stat-sem/frontend/"
@@ -61,13 +62,22 @@ jobs:
             venv/bin/pip install -q -r backend/requirements.txt
             chown -R root:root /opt/stat-sem && chown -R statsem:statsem /opt/stat-sem/backend/data
             install -m 644 deploy/stat-sem.service /etc/systemd/system/stat-sem.service
-            systemctl daemon-reload && systemctl restart stat-sem
+            install -m 644 deploy/stat-sem-inst.service /etc/systemd/system/stat-sem-inst.service
+            mkdir -p /opt/stat-sem/backend/data/institucional && chown -R statsem:statsem /opt/stat-sem/backend/data
+            if [ -d /docker/traefik/dynamic ]; then
+              install -m 644 deploy/traefik-stat-sem.yml /docker/traefik/dynamic/stat-sem.yml
+              install -m 644 deploy/traefik-stat-sem-inst.yml /docker/traefik/dynamic/stat-sem-inst.yml
+            fi
+            systemctl daemon-reload && systemctl enable --now stat-sem-inst >/dev/null 2>&1 || true
+            systemctl restart stat-sem stat-sem-inst
             # uvicorn tarda unos segundos en importar scipy y semopy: esperar a que escuche
-            for i in $(seq 1 30); do
-              curl -fsS -H "X-Cliente: actions" http://127.0.0.1:8789/api/salud >/dev/null 2>&1 && break
-              sleep 2
+            for puerto in 8789 8790; do
+              for i in $(seq 1 30); do
+                curl -fsS -H "X-Cliente: actions" http://127.0.0.1:$puerto/api/salud >/dev/null 2>&1 && break
+                sleep 2
+              done
             done
-            systemctl is-active stat-sem'
+            systemctl is-active stat-sem stat-sem-inst'
 
       - name: Comprobar en linea
         run: |

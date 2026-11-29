@@ -1,0 +1,19 @@
+# Edicion institucional de la app estadistica (la que se licencia). Mismo codigo que sem.jarestrepo.com,
+# otro proceso (puerto 8790, STATSEM_EDICION=institucional) y otra carpeta de datos.
+http:
+  routers:
+    stat-sem-inst:
+      rule: Host(`sem.xviaudeacademia.com`)
+      entryPoints:
+        - web
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: stat-sem-inst-svc
+
+  services:
+    stat-sem-inst-svc:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8790
+        passHostHeader: true
