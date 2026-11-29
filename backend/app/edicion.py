@@ -36,7 +36,7 @@ LIBRES = frozenset({
 DONACION = {
     "breb": os.environ.get("STATSEM_DONACION_BREB", "3042464643"),
     "titular": os.environ.get("STATSEM_DONACION_TITULAR", "Jorge Aníbal Restrepo-Morales"),
-    "paypal": os.environ.get("STATSEM_DONACION_PAYPAL", ""),          # enlace paypal.me; vacío = no se muestra
+    "paypal": os.environ.get("STATSEM_DONACION_PAYPAL", "https://paypal.me/JRestrepoMorales"),   # vacío = no se muestra
 }
 
 
