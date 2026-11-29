@@ -71,7 +71,7 @@ jobs:
             systemctl daemon-reload && systemctl enable --now stat-sem-inst >/dev/null 2>&1 || true
             systemctl restart stat-sem stat-sem-inst
             # uvicorn tarda unos segundos en importar scipy y semopy: esperar a que escuche
-            for puerto in 8789 8790; do
+            for puerto in 8789 8794; do
               for i in $(seq 1 30); do
                 curl -fsS -H "X-Cliente: actions" http://127.0.0.1:$puerto/api/salud >/dev/null 2>&1 && break
                 sleep 2

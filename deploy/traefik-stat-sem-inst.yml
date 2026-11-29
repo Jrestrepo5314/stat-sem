@@ -1,5 +1,5 @@
 # Edicion institucional de la app estadistica (la que se licencia). Mismo codigo que sem.jarestrepo.com,
-# otro proceso (puerto 8790, STATSEM_EDICION=institucional) y otra carpeta de datos.
+# otro proceso (puerto 8794, STATSEM_EDICION=institucional) y otra carpeta de datos.
 http:
   routers:
     stat-sem-inst:
@@ -15,5 +15,5 @@ http:
     stat-sem-inst-svc:
       loadBalancer:
         servers:
-          - url: http://127.0.0.1:8790
+          - url: http://127.0.0.1:8794
         passHostHeader: true
