@@ -255,11 +255,21 @@ def serie_tiempo(ds: Dataset, variable: str, periodo=0, pronosticos=6) -> Salida
     rmse = float(np.sqrt((res ** 2).mean()))
     mape = float(np.mean(np.abs(res[y.values != 0] / y.values[y.values != 0])) * 100) if (y.values != 0).any() else float("nan")
     par = modelo.params
+    suaves = [float(par["smoothing_level"]), float(par["smoothing_trend"])] + ([float(par["smoothing_seasonal"])] if m_ else [])
+    notas_modelo = ["Los parámetros van de 0 a 1: cerca de 1, el modelo reacciona rápido a los datos recientes; cerca de 0, cambia despacio."]
+    if max(suaves) < 0.01:
+        notas_modelo.append("Todos los parámetros quedaron en cero o casi: no es una falla del cálculo, son los valores que dan el menor "
+                            "error de los pronósticos de un paso. El modelo queda como una recta de tendencia"
+                            + (" más un patrón estacional fijo" if m_ else "") + ": los vaivenes de un periodo a otro se tratan como "
+                            "ruido que no anuncia nada. Otros programas que fijan el arranque de otra forma (como HoltWinters de R) "
+                            "pueden dar parámetros distintos.")
+    elif suaves[0] < 0.01:
+        notas_modelo.append("Alfa quedó en cero o casi: el nivel no se corrige con los datos nuevos y sigue la tendencia estimada.")
     bloques = [tabla("Modelo", ["Característica", "Valor"],
                      [["Método", "Holt-Winters aditivo (nivel, tendencia y estacionalidad)" if m_ else "Holt (nivel y tendencia)"], ["Periodos observados", n],
                       ["Periodo estacional", m_ if m_ else "Sin estacionalidad"], ["Alfa (nivel)", float(par["smoothing_level"])], ["Beta (tendencia)", float(par["smoothing_trend"])]]
                      + ([["Gamma (estacionalidad)", float(par["smoothing_seasonal"])]] if m_ else []),
-                     notas=["Los parámetros van de 0 a 1: cerca de 1, el modelo reacciona rápido a los datos recientes; cerca de 0, cambia despacio."]),
+                     notas=notas_modelo),
                tabla("Bondad del ajuste", ["Medida", "Valor"],
                      [["Error cuadrático medio (RMSE)", rmse], ["Error absoluto medio (MAE)", float(np.abs(res).mean())], ["Error porcentual absoluto medio (MAPE, %)", mape]],
                      notas=["RMSE y MAE están en las unidades de la variable; el MAPE, en porcentaje: por debajo de 10 % suele considerarse un buen ajuste."])]

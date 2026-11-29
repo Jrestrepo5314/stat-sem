@@ -159,6 +159,14 @@ def test_serie_de_tiempo_tendencia_y_estacionalidad(cliente):
     assert "dos ciclos" in _analizar(cliente, id, "serie_tiempo", variable="ventas", periodo=30)["bloques"][0]["texto"]
     hueco = _subir(cliente, pd.DataFrame({"t": range(1, 10), "v": [1, 2, None, 4, 5, 6, 7, 8, 9]}), "hueco.csv")
     assert "huecos" in _analizar(cliente, hueco, "serie_tiempo", variable="v")["bloques"][0]["texto"]
+    # exportaciones no tradicionales de Colombia 2015-2019 (DANE, cap. 11 del libro): el óptimo deja los tres parámetros
+    # en cero (lo confirma forecast::ets de R) y la salida debe explicarlo
+    expo = [1027.9, 1120.0, 1170.2, 1259.3, 1217.4, 1249.1, 1225.0, 1108.7, 1203.3, 1150.6, 1030.6, 1172.9, 849.4, 1134.9, 1127.2, 1111.9, 1193.6, 1090.0, 823.7, 1301.1, 1205.0, 1162.2, 1251.9, 1337.5, 936.1, 1087.7, 1323.3, 1021.4, 1374.7, 1313.3, 1241.1, 1286.4, 1235.7, 1224.2, 1216.7, 1188.8, 1077.6, 1225.1, 1217.0, 1326.8, 1388.0, 1268.0, 1235.9, 1289.6, 1141.3, 1260.0, 1173.2, 1185.7, 1134.7, 1256.7, 1187.1, 1320.2, 1404.3, 1109.7, 1276.1, 1278.0, 1262.1, 1322.8, 1215.4, 1265.1]
+    rz = _analizar(cliente, _subir(cliente, pd.DataFrame({"t": range(1, 61), "x": expo}), "expo.csv"), "serie_tiempo",
+                   variable="x", periodo=12, pronosticos=0)
+    par = {f[0]: f[1] for f in _tabla(rz, "Modelo")["filas"]}
+    assert max(par["Alfa (nivel)"], par["Beta (tendencia)"], par["Gamma (estacionalidad)"]) < 0.01
+    assert any("no es una falla del cálculo" in n for n in _tabla(rz, "Modelo")["notas"])
 
 
 def test_agregar_y_fundir_archivos(cliente, grupos):
