@@ -340,3 +340,26 @@ def test_montecarlo_rechaza_lo_que_no_es_una_formula(cliente, modelo, pista):
 def test_las_calculadoras_no_aceptan_otros_procedimientos(cliente):
     assert cliente.post("/api/calculadoras/sem", json={}).status_code == 404
     assert cliente.post("/api/calculadoras/montecarlo", json={"modelo": MODELO, "otro": 1}).status_code == 400
+
+
+def test_logistica_avisa_referencia_y_predictor_categorico(cliente):
+    rng = np.random.default_rng(7)
+    n = 300
+    estrato = rng.integers(1, 4, n)
+    x = rng.normal(size=n)
+    y = (rng.random(n) < 1 / (1 + np.exp(-(0.8 * x + 0.3 * estrato - 0.6)))).astype(int)
+    id = _subir(cliente, pd.DataFrame({"y": y, "x": x, "estrato": estrato}), "logit_cat.csv")
+    vs = cliente.get(f"/api/datasets/{id}").json()["variables"]
+    for v in vs:
+        if v["nombre"] == "estrato":
+            v["etiquetas_valores"] = {"1": "Bajo", "2": "Medio", "3": "Alto"}
+        if v["nombre"] == "y":
+            v["etiquetas_valores"] = {"0": "No", "1": "Sí"}
+    assert cliente.put(f"/api/datasets/{id}/variables", json=vs).status_code == 200
+    s = _analizar(cliente, id, "regresion_logistica", dependiente="y", independientes=["x", "estrato"])
+    nota = " ".join(_tabla(s, "Codificación")["notas"])
+    assert "Sí» (el valor mayor" in nota and "referencia es «0 No»" in nota
+    aviso = " ".join(_tabla(s, "Variables en la ecuación")["notas"])
+    assert "Atención" in aviso and "estrato" in aviso and "x" not in aviso.split("Atención")[1].split("tiene")[0].replace("estrato", "")
+    s = _analizar(cliente, id, "regresion_logistica", dependiente="y", independientes=["x"])
+    assert "Atención" not in " ".join(_tabla(s, "Variables en la ecuación")["notas"])

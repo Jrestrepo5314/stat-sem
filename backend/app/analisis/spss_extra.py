@@ -109,7 +109,9 @@ def regresion_logistica(ds: Dataset, dependiente: str, independientes: list[str]
     bloques = [
         tabla("Codificación de la variable dependiente", ["Valor original", "Valor interno", "Casos"],
               [[etiqueta_valor(ds, dependiente, valores[0]), 0, int((y == 0).sum())], [etiqueta_valor(ds, dependiente, valores[1]), 1, int((y == 1).sum())]],
-              notas=[f"El modelo estima la probabilidad de «{etiqueta_valor(ds, dependiente, valores[1])}». N = {n}."]),
+              notas=[f"El modelo estima la probabilidad de «{etiqueta_valor(ds, dependiente, valores[1])}» (el valor mayor, codificado 1). "
+                     f"La categoría de referencia es «{etiqueta_valor(ds, dependiente, valores[0])}»: los B y los Exp(B) se leen frente a ella. "
+                     f"Para modelar la otra categoría, recodifique la variable para invertir los valores; los B cambian de signo. N = {n}."]),
         tabla("Pruebas ómnibus del modelo", ["Chi-cuadrado", "gl", "Sig."], [[chi, k, p_valor(float(stats.chi2.sf(chi, k)))]]),
         tabla("Resumen del modelo", ["-2 log de la verosimilitud", "R cuadrado de Cox y Snell", "R cuadrado de Nagelkerke", "R cuadrado de McFadden"],
               [[-2 * ll, cox, nagel, 1 - ll / ll0]]),
@@ -129,9 +131,17 @@ def regresion_logistica(ds: Dataset, dependiente: str, independientes: list[str]
         wald = (b / se) ** 2 if se > 0 else float("nan")
         filas.append(["(Constante)" if nombre == "const" else etiqueta(ds, nombre), b, se, wald, 1, p_valor(float(stats.chi2.sf(wald, 1))),
                       math.exp(b), None if nombre == "const" else math.exp(ic.loc[nombre, 0]), None if nombre == "const" else math.exp(ic.loc[nombre, 1])])
+    notas_ec = ["Exp(B) es la razón de momios (odds ratio): por cada unidad más de la variable, los momios del resultado se multiplican por ese valor. "
+                "Mayor que 1 aumenta la probabilidad; menor que 1 la reduce; si el intervalo contiene 1, el efecto no es significativo."]
+    categoricas = [v for v in independientes
+                   if len(ds.variable(v).etiquetas_valores) > 2 and 2 < datos[v].nunique() <= 10]
+    if categoricas:
+        notas_ec.append("Atención: " + ", ".join(etiqueta(ds, v) for v in categoricas)
+                        + (" tiene" if len(categoricas) == 1 else " tienen") + " etiquetas de valor y más de dos categorías, pero entra como numérica "
+                        "(un solo B para toda la escala). Si las categorías no tienen orden, cree variables ficticias (0/1) con Transformar → Recodificar "
+                        "y deje una categoría fuera como referencia.")
     bloques.append(tabla("Variables en la ecuación", ["Variable", "B", "Error típ.", "Wald", "gl", "Sig.", "Exp(B)", "IC 95 % inferior de Exp(B)", "IC 95 % superior de Exp(B)"], filas,
-                         notas=["Exp(B) es la razón de momios (odds ratio): por cada unidad más de la variable, los momios del resultado se multiplican por ese valor. "
-                                "Mayor que 1 aumenta la probabilidad; menor que 1 la reduce; si el intervalo contiene 1, el efecto no es significativo."]))
+                         notas=notas_ec))
     return Salida(titulo=titulo, procedimiento=proc, bloques=bloques)
 
 
