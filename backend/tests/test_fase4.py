@@ -197,3 +197,12 @@ def test_agregar_y_fundir_archivos(cliente, grupos):
     assert cliente.post(f"/api/datasets/{id}/transformar/fundir", json={"otra_base": otra, "modo": "variables", "clave": "noexiste"}).status_code == 400
     assert cliente.post(f"/api/datasets/{id}/transformar/fundir", json={"otra_base": id, "modo": "casos"}).status_code == 400
     assert cliente.post(f"/api/datasets/{id}/transformar/fundir", json={"otra_base": "inventado", "modo": "casos"}).status_code == 404
+
+
+def test_media_recortada_como_spss():
+    """5 % recortado: con n·a entero coincide con trim_mean; con n = 10 quita medio caso de cada extremo (SPSS)."""
+    from scipy import stats as st
+    from app.analisis.descriptivos import _media_recortada
+    x = pd.Series(np.random.default_rng(1).lognormal(3, 1, 120))
+    assert abs(_media_recortada(x, 0.05) - st.trim_mean(x, 0.05)) < 1e-9
+    assert _media_recortada(pd.Series([1, 2, 3, 4, 5, 6, 7, 8, 9, 100.0]), 0.05) == 10.5

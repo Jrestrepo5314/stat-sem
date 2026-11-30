@@ -74,13 +74,31 @@ def descriptivos(ds: Dataset, variables: list[str]) -> Salida:
                "Asimetría", "Error típ. asimetría", "Curtosis", "Error típ. curtosis"], filas)])
 
 
+def _media_recortada(s: pd.Series, a: float) -> float:
+    """Media recortada como SPSS: quita la fracción a de cada extremo, también la parte fraccionaria de un caso.
+
+    Con n·a entero coincide con scipy.stats.trim_mean; con n·a fraccionario (p. ej. n = 10, 5 %: medio caso por
+    extremo) pondera los casos del borde por la parte que queda. Antes, con n < 20 se devolvía la media sin recortar.
+    """
+    x = np.sort(np.asarray(s, dtype=float))
+    n = len(x)
+    if n < 3:
+        return float(x.mean()) if n else float("nan")
+    k = int(math.floor(n * a))
+    r = n * a - k
+    if r == 0:
+        return float(x[k:n - k].mean())
+    centro = x[k + 1:n - k - 1].sum()
+    return float(((1 - r) * (x[k] + x[n - k - 1]) + centro) / (n * (1 - 2 * a)))
+
+
 def _explorar_serie(s: pd.Series) -> list[list]:
     n = len(s)
     media = s.mean()
     se = s.std(ddof=1) / math.sqrt(n) if n > 1 else float("nan")
     t = stats.t.ppf(0.975, n - 1) if n > 1 else float("nan")
     q1, q3 = s.quantile(0.25), s.quantile(0.75)
-    recortada = stats.trim_mean(s, 0.05) if n >= 20 else media
+    recortada = _media_recortada(s, 0.05)
     return [
         ["Media", media, se],
         ["IC 95 % para la media: límite inferior", media - t * se, None],

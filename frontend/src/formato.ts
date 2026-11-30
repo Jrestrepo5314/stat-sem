@@ -8,7 +8,9 @@ export function numero(x: number, decimales = 3): string {
     f = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: decimales })
     fmtCache.set(decimales, f)
   }
-  return f.format(x)
+  const s = f.format(x)
+  // −0.0001 redondeado (o el −0.0 que llega del servidor) se escribía «-0»: un cero no lleva signo
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s
 }
 
 /** Celda de una tabla de resultados: los números ya vienen redondeados del servidor. */
