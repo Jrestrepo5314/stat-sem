@@ -9,6 +9,8 @@ interface Props {
   /** ¿El análisis del ejemplo está en la edición que corre? En la libre, algunos son de la institucional. */
   ofrecido?: (clave: string) => boolean
   urlInstitucional?: string
+  /** Abre la guía explicada; con un título, salta a ese ejemplo. */
+  onGuia?: (titulo: string | null) => void
 }
 
 const CLAVE_SESION = 'statsem_clave_admin'
@@ -19,7 +21,7 @@ const tituloProc = (clave: string) => clave === 'sem' ? 'Modelo de ecuaciones es
  * Biblioteca de ejemplos resueltos. Cualquier usuario la recorre, abre la base en la app con un clic y descarga la solución.
  * Al pie, «Administrar» pide la clave del autor y muestra el formulario para subir ejemplos y los botones para borrarlos.
  */
-export default function ModalResueltos({ onCerrar, onAbrir, ofrecido = () => true, urlInstitucional }: Props) {
+export default function ModalResueltos({ onCerrar, onAbrir, ofrecido = () => true, urlInstitucional, onGuia }: Props) {
   const [ejemplos, setEjemplos] = useState<EjemploResuelto[] | null>(null)
   const [error, setError] = useState('')
   const [busca, setBusca] = useState('')
@@ -52,7 +54,8 @@ export default function ModalResueltos({ onCerrar, onAbrir, ofrecido = () => tru
     <div className="modal-fondo" onClick={onCerrar}>
       <div className="modal modal-resueltos" onClick={(e) => e.stopPropagation()}>
         <h3>Ejemplos resueltos</h3>
-        <p className="tenue">Cada ejemplo trae la base de datos y la solución paso a paso. Abra la base en la aplicación, repita el análisis y compare su resultado con la solución.</p>
+        <p className="tenue">Cada ejemplo trae la base de datos y la solución paso a paso. Abra la base en la aplicación, repita el análisis y compare su resultado con la solución.
+          {onGuia && <> <button className="enlace" onClick={() => onGuia(null)}>Ver la guía completa, con la explicación de cada ejemplo</button></>}</p>
         {(ejemplos?.length ?? 0) > 4 && (
           <input className="buscador-resueltos" type="text" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por tema o análisis: Lawshe, regresión, SEM…" />
         )}
@@ -78,6 +81,7 @@ export default function ModalResueltos({ onCerrar, onAbrir, ofrecido = () => tru
                     {abriendo === e.slug ? 'Abriendo…' : !enEdicion ? 'Abrir la base' : e.modelo ? 'Abrir la base y el modelo' : e.procedimiento ? 'Abrir la base y el análisis' : 'Abrir la base en la app'}</button>}
                   {!e.tiene_datos && esCalc && enEdicion && <button className="primario" onClick={() => abrir(e)}>Abrir la calculadora con los datos del caso</button>}
                   {e.tiene_solucion && <a className="boton" href={api.urlSolucion(e.slug)} download>Descargar la solución{e.nombre_solucion ? ` (${e.nombre_solucion.split('.').pop()?.toUpperCase()})` : ''}</a>}
+                  {onGuia && <button className="enlace" onClick={() => onGuia(e.titulo)}>Ver la explicación</button>}
                   {e.tiene_datos && <a className="enlace" href={api.urlDatosResuelto(e.slug)} download title="Para trabajarla en SPSS o en Excel">bajar la base</a>}
                   {admin && <button className="peligro" onClick={() => borrar(e)}>Borrar</button>}
                 </div>

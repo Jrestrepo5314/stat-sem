@@ -336,3 +336,7 @@ button.peligro { border: 1px solid #fca5a5; color: #b91c1c; background: #fff; }
 .modal-resueltos .administrar { font-size: 12px; color: #94a3b8; }
 
 .tarjeta-resuelto .aviso-inst { font-size: 12px; color: #92400e; background: #fffbeb; border-radius: 4px; padding: 4px 8px; margin: 6px 0 0; }
+
+/* Guía de ejemplos a pantalla completa, encima de la app */
+.visor-guia { position: fixed; inset: 0; z-index: 60; background: #fff; }
+.visor-guia iframe { width: 100%; height: 100%; border: 0; display: block; }

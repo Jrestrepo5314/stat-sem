@@ -89,13 +89,19 @@ def ruta_menu(proc):
 
 
 WEB: dict = {}          # en modo web: {"url": ..., "slugs": {titulo: slug}}
+APP = {"activo": False}  # en modo app: la guía vive dentro de la app y resuelve los enlaces con /api/resueltos
 
 
 def seccion(i, ej, carpeta_rel, res, variables):
     ancla = ej["carpeta"]
     enlaces = []
     slug = WEB.get("slugs", {}).get(ej["titulo"]) if WEB else None
-    if WEB and slug:
+    if APP["activo"]:
+        enlaces.append("<button type='button' class='abrir-app'>Abrir este ejemplo en la app</button>")
+        if ej.get("archivo"):
+            enlaces.append(f"<a class='enl-datos' href='#'>Descargar la base ({E(ej['archivo'])})</a>")
+        enlaces.append("<a class='enl-solucion' href='#'>Descargar la solución en PDF</a>")
+    elif WEB and slug:
         base = WEB["url"]
         if ej.get("archivo"):
             enlaces.append(f"<a href='{base}/api/resueltos/{slug}/datos' target='_blank' rel='noopener'>Descargar la base ({E(ej['archivo'])})</a>")
@@ -125,10 +131,10 @@ def seccion(i, ej, carpeta_rel, res, variables):
     practica = "".join(f"<li>{E(t)}</li>" for t in ej["practica"])
     caso = "".join(f"<p>{E(t)}</p>" for t in ej["caso"])
     return f"""
-<section class="ejemplo" id="{ancla}" data-buscar="{E((ej['titulo'] + ' ' + ej['tema'] + ' ' + ej['corta']).lower())}">
+<section class="ejemplo" id="{ancla}" data-titulo="{E(ej['titulo'])}" data-buscar="{E((ej['titulo'] + ' ' + ej['tema'] + ' ' + ej['corta']).lower())}">
   <header><span class="num">{i:02d}</span><div><h2>{E(ej['titulo'])}</h2>
   <p class="meta"><span class="chip">{E(ej['tema'])}</span> {E(ruta_menu(ej['procedimiento']))}</p>
-  <p class="enlaces">{' · '.join(enlaces)}</p></div></header>
+  <p class="enlaces">{('' if APP['activo'] else ' · ').join(enlaces)}</p></div></header>
   <h3>1. El caso</h3>{caso}{datos}
   <h3>2. Cómo hacerlo en la app</h3><ol>{pasos}</ol>{sintaxis}
   <h3>3. Lo que muestra la app</h3>
@@ -153,7 +159,7 @@ h1{font-size:30px;margin:8px 0}h2{font-size:21px;margin:0}h3{font-size:16px;marg
 #buscar{width:100%;padding:10px 12px;font-size:16px;border:1px solid var(--linea);border-radius:6px;background:var(--papel);color:var(--tinta);margin:12px 0}
 .indice{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:4px 24px;margin:0 0 16px}
 .indice h4{grid-column:1/-1;margin:14px 0 2px;color:var(--acento)}.indice a{color:var(--tinta);text-decoration:none;display:block;padding:2px 0}.indice a:hover{color:var(--acento)}
-.ejemplo{background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:20px;margin:24px 0}
+.ejemplo{scroll-margin-top:64px;background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:20px;margin:24px 0}
 .ejemplo header{display:flex;gap:14px;align-items:flex-start}.num{font-size:28px;font-weight:700;color:var(--acento);line-height:1}
 .meta{margin:4px 0;color:var(--suave);font-size:14px}.chip{background:var(--chip);border-radius:10px;padding:1px 9px;font-size:12px;margin-right:6px}
 .enlaces{margin:2px 0;font-size:14px}a{color:var(--acento)}
@@ -165,8 +171,31 @@ pre{background:var(--fondo);padding:8px 10px;border-radius:6px;overflow-x:auto;f
 .apa{background:var(--apa);border-radius:8px;padding:10px 14px;position:relative}.apa p{margin:0 64px 0 0}
 .copiar{position:absolute;top:8px;right:8px;border:1px solid var(--linea);background:var(--papel);color:var(--tinta);border-radius:5px;padding:3px 9px;cursor:pointer;font-size:13px}
 .arriba{text-align:right;font-size:13px;margin:12px 0 0}.oculto{display:none}
+.barra-app{position:sticky;top:0;z-index:5;background:var(--papel);border-bottom:1px solid var(--linea);padding:8px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center}
+.barra-app a,.barra-app button{font:inherit}.volver{background:var(--acento);color:var(--papel);border:none;border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none;font-weight:600}
+.abrir-app{background:var(--acento);color:var(--papel);border:none;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:14px}
+.enlaces{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
 @media print{details{display:block}details>summary{display:none}details>*{display:block}.copiar,#buscar,.arriba{display:none}.ejemplo{break-inside:auto;border:none;padding:0}}
 @media (max-width:600px){.ejemplo{padding:14px}.apa p{margin:0 0 30px 0}h1{font-size:24px}}
+"""
+
+JS_APP = """
+const enMarco = window.parent !== window;
+const barra = document.querySelector('.barra-app .volver');
+if (barra) { if (enMarco) { barra.addEventListener('click', (e) => { e.preventDefault(); window.parent.postMessage({ tipo: 'statsem-cerrar-guia' }, location.origin) }) } else { barra.textContent = '← Ir a la app'; barra.href = '/' } }
+fetch('/api/resueltos').then((r) => r.json()).then((lista) => {
+  const porTitulo = Object.fromEntries(lista.map((e) => [e.titulo, e.slug]));
+  document.querySelectorAll('.ejemplo').forEach((s) => {
+    const slug = porTitulo[s.dataset.titulo];
+    const d = s.querySelector('.enl-datos'), so = s.querySelector('.enl-solucion'), b = s.querySelector('.abrir-app');
+    if (!slug) { [d, so, b].forEach((x) => x && x.classList.add('oculto')); return }
+    if (d) d.href = '/api/resueltos/' + slug + '/datos';
+    if (so) so.href = '/api/resueltos/' + slug + '/solucion';
+    if (b) b.addEventListener('click', () => { if (enMarco) window.parent.postMessage({ tipo: 'statsem-abrir-resuelto', titulo: s.dataset.titulo }, location.origin); else location.href = '/?resuelto=' + encodeURIComponent(slug) });
+  });
+}).catch(() => {});
+const pedido = new URLSearchParams(location.search).get('titulo');
+if (pedido) { const s = [...document.querySelectorAll('.ejemplo')].find((x) => x.dataset.titulo === pedido); if (s) setTimeout(() => s.scrollIntoView(), 50) }
 """
 
 JS = """
@@ -197,7 +226,11 @@ def main(carpeta: Path, salida: Path) -> None:
 {''.join(secciones)}
 <p class="intro">Generado el {date.today().isoformat()} con las funciones de la app. Cite la aplicación: Restrepo-Morales, J. A. (2026). Estadística · SEM. https://doi.org/10.5281/zenodo.24600176</p>
 </main><script>{JS}</script>"""
-    if WEB:
+    if APP["activo"]:
+        barra = '<div class="barra-app"><a class="volver" href="#">← Volver a la app</a><span class="intro">Guía de ejemplos resueltos</span></div>'
+        doc = (f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+               f"<title>Guía de ejemplos resueltos · Estadística SEM</title><style>{CSS}</style></head><body>{barra}{cuerpo}<script>{JS_APP}</script></body></html>")
+    elif WEB:
         doc = ('<title>Ejemplos resueltos SEM</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n'
                f"<style>{CSS}</style>\n{cuerpo}")
     else:
@@ -208,7 +241,8 @@ def main(carpeta: Path, salida: Path) -> None:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--web")]
+    APP["activo"] = "--app" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
     web = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--web=")), None)
     if web:
         import httpx
