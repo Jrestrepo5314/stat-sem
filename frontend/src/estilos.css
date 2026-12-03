@@ -334,3 +334,5 @@ button.peligro { border: 1px solid #fca5a5; color: #b91c1c; background: #fff; }
 .modal-resueltos .fila-botones { display: flex; align-items: center; }
 .modal-resueltos .fila-botones .espacio { flex: 1; }
 .modal-resueltos .administrar { font-size: 12px; color: #94a3b8; }
+
+.tarjeta-resuelto .aviso-inst { font-size: 12px; color: #92400e; background: #fffbeb; border-radius: 4px; padding: 4px 8px; margin: 6px 0 0; }

@@ -6,6 +6,9 @@ interface Props {
   onCerrar: () => void
   /** Abre la base del ejemplo y, si el ejemplo lo indica, el cuadro del análisis o el modelo SEM. */
   onAbrir: (e: EjemploResuelto) => Promise<void>
+  /** ¿El análisis del ejemplo está en la edición que corre? En la libre, algunos son de la institucional. */
+  ofrecido?: (clave: string) => boolean
+  urlInstitucional?: string
 }
 
 const CLAVE_SESION = 'statsem_clave_admin'
@@ -16,7 +19,7 @@ const tituloProc = (clave: string) => clave === 'sem' ? 'Modelo de ecuaciones es
  * Biblioteca de ejemplos resueltos. Cualquier usuario la recorre, abre la base en la app con un clic y descarga la solución.
  * Al pie, «Administrar» pide la clave del autor y muestra el formulario para subir ejemplos y los botones para borrarlos.
  */
-export default function ModalResueltos({ onCerrar, onAbrir }: Props) {
+export default function ModalResueltos({ onCerrar, onAbrir, ofrecido = () => true, urlInstitucional }: Props) {
   const [ejemplos, setEjemplos] = useState<EjemploResuelto[] | null>(null)
   const [error, setError] = useState('')
   const [busca, setBusca] = useState('')
@@ -58,23 +61,29 @@ export default function ModalResueltos({ onCerrar, onAbrir }: Props) {
           <p className="tenue">{ejemplos.length ? 'Ningún ejemplo coincide con la búsqueda.' : 'Todavía no hay ejemplos resueltos publicados.'}</p>
         ) : (
           <div className="lista-resueltos">
-            {visibles.map((e) => (
+            {visibles.map((e) => {
+              const enEdicion = !e.procedimiento || ofrecido(e.procedimiento)
+              const esCalc = PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento && p.sinDatos)
+              return (
               <div key={e.slug} className="tarjeta-resuelto">
                 <div className="tarjeta-cab">
                   <b>{e.titulo}</b>
                   {(e.tema || e.procedimiento) && <span className="etiqueta-tema">{e.tema || tituloProc(e.procedimiento)}</span>}
                 </div>
+                {!enEdicion && <p className="aviso-inst">El análisis de este ejemplo está en la {urlInstitucional ? <a href={urlInstitucional} target="_blank" rel="noreferrer">edición institucional</a> : 'edición institucional'}.
+                  {e.tiene_datos ? ' Aquí puede abrir la base y descargar la solución.' : ' Aquí puede descargar la solución.'}</p>}
                 {e.descripcion && <p>{e.descripcion}</p>}
                 <div className="tarjeta-botones">
                   {e.tiene_datos && <button className="primario" disabled={abriendo !== null} onClick={() => abrir(e)}>
-                    {abriendo === e.slug ? 'Abriendo…' : e.procedimiento ? `Abrir la base y el análisis` : e.modelo ? 'Abrir la base y el modelo' : 'Abrir la base en la app'}</button>}
-                  {!e.tiene_datos && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento && p.sinDatos) && <button className="primario" onClick={() => abrir(e)}>Abrir la calculadora con los datos del caso</button>}
+                    {abriendo === e.slug ? 'Abriendo…' : !enEdicion ? 'Abrir la base' : e.modelo ? 'Abrir la base y el modelo' : e.procedimiento ? 'Abrir la base y el análisis' : 'Abrir la base en la app'}</button>}
+                  {!e.tiene_datos && esCalc && enEdicion && <button className="primario" onClick={() => abrir(e)}>Abrir la calculadora con los datos del caso</button>}
                   {e.tiene_solucion && <a className="boton" href={api.urlSolucion(e.slug)} download>Descargar la solución{e.nombre_solucion ? ` (${e.nombre_solucion.split('.').pop()?.toUpperCase()})` : ''}</a>}
                   {e.tiene_datos && <a className="enlace" href={api.urlDatosResuelto(e.slug)} download title="Para trabajarla en SPSS o en Excel">bajar la base</a>}
                   {admin && <button className="peligro" onClick={() => borrar(e)}>Borrar</button>}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
 

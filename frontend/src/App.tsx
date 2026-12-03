@@ -97,7 +97,7 @@ export default function App() {
   const abrirResuelto = useCallback(async (e: EjemploResuelto) => {
     const valores = e.parametros && Object.keys(e.parametros).length ? e.parametros : null
     if (!e.tiene_datos) {          // calculadora (Bayes, Montecarlo): se abre con los datos del caso
-      if (e.procedimiento && esCalculadora(e.procedimiento)) {
+      if (e.procedimiento && esCalculadora(e.procedimiento) && ofrecido(edicion, e.procedimiento)) {
         setIniciales(valores ? { clave: e.procedimiento, valores } : null)
         setDialogo(e.procedimiento)
       }
@@ -315,7 +315,7 @@ export default function App() {
       </main>
 
       {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
-      {verResueltos && <ModalResueltos onCerrar={() => setVerResueltos(false)} onAbrir={abrirResuelto} />}
+      {verResueltos && <ModalResueltos onCerrar={() => setVerResueltos(false)} onAbrir={abrirResuelto} ofrecido={(c) => ofrecido(edicion, c)} urlInstitucional={edicion?.url_institucional} />}
       {verDonacion && edicion?.donacion && <ModalDonacion donacion={edicion.donacion} onCerrar={() => setVerDonacion(false)} />}
       {edicion?.registro && !registrado && <ModalRegistro urlInstitucional={edicion.url_institucional} onListo={() => setRegistrado(true)} />}
       {dialogo && (activo || esCalculadora(dialogo)) && (

@@ -1,0 +1,37 @@
+import puppeteer from 'puppeteer-core'
+const OUT = process.argv[2]
+const URL = process.env.URL || 'https://sem.xviaudeacademia.com'
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--window-size=1500,950'] })
+const p = await b.newPage(); await p.setViewport({ width: 1500, height: 950 })
+const errores = []; p.on('pageerror', (e) => errores.push(e.message))
+await p.goto(URL, { waitUntil: 'networkidle0' })
+await p.evaluate(() => localStorage.setItem('statsem_registro', '{"correo":"prueba@ejemplo.org"}'))
+await p.goto(URL, { waitUntil: 'networkidle0' })
+const abrirBiblio = async () => { await p.evaluate(() => [...document.querySelectorAll('.vacio button.enlace, .menu > button')].find((x) => x.textContent.includes('Vea los ejemplos') ).click()); await p.waitForSelector('.tarjeta-resuelto') }
+const tarjeta = (t, sel) => p.evaluate((t, sel) => { const c = [...document.querySelectorAll('.tarjeta-resuelto')].find((x) => x.textContent.includes(t)); c.querySelector(sel).click() }, t, sel)
+await abrirBiblio()
+await p.screenshot({ path: OUT + '/pf0_biblioteca.png' })
+// 1) ANOVA de dos factores: el cuadro debe abrir con las variables puestas
+await tarjeta('ANOVA de dos factores con interacción', 'button.primario')
+await p.waitForSelector('.dialogo-analisis', { timeout: 15000 })
+const txt = await p.$eval('.dialogo-analisis', (d) => d.innerText)
+if (!['nota', 'metodo', 'jornada'].every((v) => txt.includes(v))) errores.push('el cuadro no trae las variables')
+await p.screenshot({ path: OUT + '/pf1_anova_prellenado.png' })
+await p.evaluate(() => [...document.querySelectorAll('.dialogo-analisis button')].find((x) => x.textContent.trim() === 'Aceptar').click())
+await p.waitForFunction(() => document.querySelectorAll('.salida').length === 1, { timeout: 30000 })
+if (!(await p.$eval('.salida', (s) => s.innerText)).includes('metodo × jornada')) errores.push('la salida del ANOVA no salió')
+// 2) Montecarlo: sin base, con el modelo del caso
+await p.evaluate(() => [...document.querySelectorAll('.menu > button')].find((x) => x.textContent === 'Archivo').click())
+await p.evaluate(() => [...document.querySelectorAll('.menu-item')].find((x) => x.textContent.startsWith('Ejemplos resueltos')).click())
+await p.waitForSelector('.tarjeta-resuelto')
+await tarjeta('Simulación de Montecarlo', 'button.primario')
+await p.waitForSelector('.dialogo-analisis', { timeout: 15000 })
+const modelo = await p.$eval('.dialogo-analisis textarea', (t) => t.value)
+if (!modelo.includes('triangular(95, 140, 175)')) errores.push('Montecarlo no trae el modelo del caso: ' + modelo.slice(0, 60))
+await p.screenshot({ path: OUT + '/pf2_montecarlo_prellenado.png' })
+await p.evaluate(() => [...document.querySelectorAll('.dialogo-analisis button')].find((x) => x.textContent.trim() === 'Aceptar').click())
+await p.waitForFunction(() => document.querySelectorAll('.salida').length === 2, { timeout: 60000 })
+const mc = await p.evaluate(() => [...document.querySelectorAll('.salida')].pop().innerText)
+if (!mc.includes('21.4') && !mc.includes('21.43')) errores.push('el VPN medio no coincide con la solución')
+await b.close()
+console.log(errores.length ? 'FALLOS: ' + errores.join(' | ') : 'prellenado: todo bien')
