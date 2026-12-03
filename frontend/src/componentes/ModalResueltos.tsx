@@ -68,6 +68,7 @@ export default function ModalResueltos({ onCerrar, onAbrir }: Props) {
                 <div className="tarjeta-botones">
                   {e.tiene_datos && <button className="primario" disabled={abriendo !== null} onClick={() => abrir(e)}>
                     {abriendo === e.slug ? 'Abriendo…' : e.procedimiento ? `Abrir la base y el análisis` : e.modelo ? 'Abrir la base y el modelo' : 'Abrir la base en la app'}</button>}
+                  {!e.tiene_datos && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento && p.sinDatos) && <button className="primario" onClick={() => abrir(e)}>Abrir la calculadora con los datos del caso</button>}
                   {e.tiene_solucion && <a className="boton" href={api.urlSolucion(e.slug)} download>Descargar la solución{e.nombre_solucion ? ` (${e.nombre_solucion.split('.').pop()?.toUpperCase()})` : ''}</a>}
                   {e.tiene_datos && <a className="enlace" href={api.urlDatosResuelto(e.slug)} download title="Para trabajarla en SPSS o en Excel">bajar la base</a>}
                   {admin && <button className="peligro" onClick={() => borrar(e)}>Borrar</button>}
@@ -113,6 +114,7 @@ function FormularioSubida({ clave, onSubido, onSalir }: { clave: string; onSubid
   const [tema, setTema] = useState('')
   const [procedimiento, setProcedimiento] = useState('')
   const [modelo, setModelo] = useState('')
+  const [parametros, setParametros] = useState('')
   const [datos, setDatos] = useState<File | null>(null)
   const [solucion, setSolucion] = useState<File | null>(null)
   const [estado, setEstado] = useState<{ texto: string; tipo: 'error' | 'info' } | null>(null)
@@ -122,13 +124,13 @@ function FormularioSubida({ clave, onSubido, onSalir }: { clave: string; onSubid
   const subir = async () => {
     setSubiendo(true); setEstado(null)
     try {
-      const r = await api.subirResuelto(clave, { titulo, descripcion, tema, procedimiento, modelo }, datos, solucion)
+      const r = await api.subirResuelto(clave, { titulo, descripcion, tema, procedimiento, modelo, parametros }, datos, solucion)
       setEstado({ texto: `Publicado: «${r.titulo}». Ya lo ven todos los usuarios.`, tipo: 'info' })
-      setTitulo(''); setDescripcion(''); setTema(''); setProcedimiento(''); setModelo(''); setDatos(null); setSolucion(null); setVersion((v) => v + 1)
+      setTitulo(''); setDescripcion(''); setTema(''); setProcedimiento(''); setModelo(''); setParametros(''); setDatos(null); setSolucion(null); setVersion((v) => v + 1)
       onSubido()
     } catch (e) { setEstado({ texto: (e as Error).message, tipo: 'error' }) } finally { setSubiendo(false) }
   }
-  const analisis = PROCEDIMIENTOS.filter((p) => !p.transforma && !p.sinDatos)
+  const analisis = PROCEDIMIENTOS.filter((p) => !p.transforma)
   return (
     <div className="caja-admin">
       <div className="caja-admin-cab"><b>Subir un ejemplo resuelto</b><button className="enlace" onClick={onSalir}>salir del modo administrador</button></div>
@@ -144,11 +146,15 @@ function FormularioSubida({ clave, onSubido, onSalir }: { clave: string; onSubid
         </label>
       </div>
       <label>Modelo SEM para dejar en el lienzo (opcional)<textarea rows={2} className="mono" value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder={'clima =~ cli1 + cli2 + cli3\ncompromiso ~ clima'} /></label>
+      <details>
+        <summary className="tenue">Valores con que se abre el cuadro del análisis (opcional, avanzado)</summary>
+        <textarea rows={2} className="mono" value={parametros} onChange={(e) => setParametros(e.target.value)} placeholder={'{"variables": ["it1", "it2", "it3"]}'} />
+      </details>
       <div className="dos-columnas" key={version}>
         <label>Base de datos (.sav, .csv, .xlsx)<input type="file" accept=".sav,.csv,.txt,.xlsx,.xls" onChange={(e) => setDatos(e.target.files?.[0] ?? null)} /></label>
         <label>Solución (.pdf, .docx, .xlsx, .pptx, .zip)<input type="file" accept=".pdf,.docx,.xlsx,.pptx,.spv,.zip" onChange={(e) => setSolucion(e.target.files?.[0] ?? null)} /></label>
       </div>
-      <p className="tenue">Hace falta el título y al menos uno de los dos archivos. La base se prueba antes de publicarla: si la app no la puede abrir, no se sube.</p>
+      <p className="tenue">Hace falta el título y al menos uno de los dos archivos (para Bayes o Montecarlo basta la solución). La base se prueba antes de publicarla: si la app no la puede abrir, no se sube.</p>
       {estado && <div className={`mensaje-modal ${estado.tipo}`}>{estado.texto}</div>}
       <div className="fila-botones"><button className="primario" disabled={subiendo || !titulo.trim() || (!datos && !solucion)} onClick={subir}>{subiendo ? 'Subiendo…' : 'Publicar el ejemplo'}</button></div>
     </div>

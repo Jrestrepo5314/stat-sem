@@ -108,7 +108,7 @@ def manova(ds: Dataset, dependientes: list[str], factor: str) -> Salida:
         f, pv = stats.f_oneway(*grupos)
         y = d[f"y{i}"]
         sce = sum(len(g) * (g.mean() - y.mean()) ** 2 for g in grupos)
-        uni.append([etiqueta(ds, v), f, k - 1, n - k, p_valor(float(pv)), min(1.0, float(pv) * p), sce / float(((y - y.mean()) ** 2).sum())])
+        uni.append([etiqueta(ds, v), f, k - 1, n - k, p_valor(float(pv)), p_valor(min(1.0, float(pv) * p)), sce / float(((y - y.mean()) ** 2).sum())])
     bloques.append(tabla("Pruebas univariadas (un ANOVA por variable)", ["Variable dependiente", "F", "gl1", "gl2", "Sig.", "Sig. con Bonferroni", "Eta cuadrado"], uni,
                          notas=["Léalas solo si el contraste multivariado es significativo. La columna con Bonferroni corrige por el número de variables."]))
     return Salida(titulo=titulo, procedimiento=proc, bloques=bloques)

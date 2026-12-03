@@ -34,6 +34,8 @@ export default function App() {
   const [conEtiquetas, setConEtiquetas] = useState(false)
   const [salidas, setSalidas] = useState<Salida[]>([])
   const [dialogo, setDialogo] = useState<string | null>(null)
+  // valores con que un ejemplo resuelto abre su cuadro; solo valen para ese cuadro
+  const [iniciales, setIniciales] = useState<{ clave: string; valores: Record<string, unknown> } | null>(null)
   const [lienzoSEM, setLienzoSEM] = useState(false)
   const [verCita, setVerCita] = useState(false)
   const [verResueltos, setVerResueltos] = useState(false)
@@ -93,13 +95,21 @@ export default function App() {
 
   /** Ejemplo resuelto: abre su base y, si lo trae, el cuadro del análisis o el modelo SEM en el lienzo. */
   const abrirResuelto = useCallback(async (e: EjemploResuelto) => {
+    const valores = e.parametros && Object.keys(e.parametros).length ? e.parametros : null
+    if (!e.tiene_datos) {          // calculadora (Bayes, Montecarlo): se abre con los datos del caso
+      if (e.procedimiento && esCalculadora(e.procedimiento)) {
+        setIniciales(valores ? { clave: e.procedimiento, valores } : null)
+        setDialogo(e.procedimiento)
+      }
+      return
+    }
     const r = await api.abrirResuelto(e.slug)
     await cargarLista(); await abrirDataset(r.id); setPestana('datos')
     avisar(`Abierto ${r.nombre}: ${r.n_filas} casos, ${r.n_variables} variables`, 'info')
     if (e.modelo) sembrarSEM(e.modelo)
     else if (e.procedimiento === 'sem') setLienzoSEM(true)
     else if (e.procedimiento && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento)) {
-      if (ofrecido(edicion, e.procedimiento)) setDialogo(e.procedimiento)
+      if (ofrecido(edicion, e.procedimiento)) { setIniciales(valores ? { clave: e.procedimiento, valores } : null); setDialogo(e.procedimiento) }
       else avisar('El análisis de este ejemplo está en la edición institucional; la base sí quedó abierta.', 'info')
     }
   }, [cargarLista, abrirDataset, avisar, sembrarSEM, edicion])
@@ -309,7 +319,8 @@ export default function App() {
       {verDonacion && edicion?.donacion && <ModalDonacion donacion={edicion.donacion} onCerrar={() => setVerDonacion(false)} />}
       {edicion?.registro && !registrado && <ModalRegistro urlInstitucional={edicion.url_institucional} onListo={() => setRegistrado(true)} />}
       {dialogo && (activo || esCalculadora(dialogo)) && (
-        <DialogoAnalisis clave={dialogo} variables={variables} bases={datasets.filter((d) => d.id !== activo?.id)} onCerrar={() => setDialogo(null)}
+        <DialogoAnalisis key={dialogo + (iniciales?.clave === dialogo ? ':ej' : '')} clave={dialogo} variables={variables} bases={datasets.filter((d) => d.id !== activo?.id)}
+          iniciales={iniciales?.clave === dialogo ? iniciales.valores : null} onCerrar={() => { setDialogo(null); setIniciales(null) }}
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}
       {lienzoSEM && activo && (

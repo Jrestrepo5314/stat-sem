@@ -110,6 +110,7 @@ export interface EjemploResuelto {
   tema: string
   procedimiento: string          // análisis cuyo cuadro se abre después de cargar la base (opcional)
   modelo: string                 // sintaxis SEM que se deja en el lienzo (opcional)
+  parametros: Record<string, unknown>   // valores con que se abre el cuadro del análisis (opcional)
   fecha: string
   tiene_datos: boolean
   tiene_solucion: boolean

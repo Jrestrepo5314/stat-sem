@@ -29,7 +29,7 @@ from docx.shared import Pt, RGBColor  # noqa: E402
 import resueltos_datos as D  # noqa: E402
 from app import transformar as TR  # noqa: E402
 from app.almacen import Dataset  # noqa: E402
-from app.analisis import PROCEDIMIENTOS  # noqa: E402
+from app.analisis import CALCULADORAS, PROCEDIMIENTOS  # noqa: E402
 from app.io_datos import _variables_desde_df, escribir_sav, leer_archivo  # noqa: E402
 
 AVISO = "Datos simulados con fines didácticos: no describen empresas ni personas reales."
@@ -69,10 +69,13 @@ def a(x, d=2):
 
 
 def armar_ds(fn):
-    df, meta = fn()
-    df = df.copy()
+    out = fn()
+    df, meta = out[0].copy(), out[1]
+    perdidos = out[2] if len(out) > 2 else {}
     vs = _variables_desde_df(df)
     for v in vs:
+        if v.nombre in perdidos:
+            v.perdidos = list(perdidos[v.nombre])
         if v.nombre in meta:
             v.etiqueta, v.etiquetas_valores = meta[v.nombre][0], dict(meta[v.nombre][1])
         if v.etiquetas_valores:
@@ -572,13 +575,14 @@ def _salida(doc, s, omitir):
 
 def documento(ej, ds, resultados, ruta):
     doc = Document()
+    base = f" · Base: {ej['archivo']}" if ej.get("archivo") else " · Calculadora (sin base de datos)"
     st = doc.styles["Normal"]
     st.font.name = "Calibri"
     st.font.size = Pt(11)
     doc.add_heading(ej["titulo"], level=1)
-    q = doc.add_paragraph(f"Ejemplo resuelto · Estadística · SEM (sem.jarestrepo.com) · Base: {ej['archivo']}")
+    q = doc.add_paragraph(f"Ejemplo resuelto · Estadística · SEM (sem.jarestrepo.com){base}")
     q.runs[0].font.size = Pt(9)
-    q = doc.add_paragraph(AVISO)
+    q = doc.add_paragraph(AVISO if ej.get("archivo") else "Caso hipotético con fines didácticos.")
     q.runs[0].italic = True
     q.runs[0].font.size = Pt(9)
 
@@ -586,6 +590,21 @@ def documento(ej, ds, resultados, ruta):
     for t in ej["caso"]:
         doc.add_paragraph(t)
 
+    if ds is None:
+        doc.add_heading("2. Los datos del caso", level=2)
+        doc.add_paragraph("Este ejemplo no usa una base de datos: los valores se escriben en la calculadora.")
+        t = doc.add_table(rows=1, cols=2)
+        t.style = "Table Grid"
+        for i, c in enumerate(["Campo de la calculadora", "Valor"]):
+            t.rows[0].cells[i].text = c
+            _sombrear(t.rows[0].cells[i])
+        for campo, valor in ej["entradas"]:
+            c = t.add_row().cells
+            c[0].text, c[1].text = campo, valor
+            if "\n" in valor:
+                for run in c[1].paragraphs[0].runs:
+                    run.font.name = "Consolas"
+        return _resto(doc, ej, resultados, ruta)
     doc.add_heading("2. Las variables", level=2)
     t = doc.add_table(rows=1, cols=3)
     t.style = "Table Grid"
@@ -601,7 +620,10 @@ def documento(ej, ds, resultados, ruta):
             for par in cel.paragraphs:
                 for run in par.runs:
                     run.font.size = Pt(9)
+    return _resto(doc, ej, resultados, ruta)
 
+
+def _resto(doc, ej, resultados, ruta):
     doc.add_heading("3. Cómo hacerlo en Estadística · SEM", level=2)
     for i, paso in enumerate(ej["pasos"], 1):
         doc.add_paragraph(paso, style="List Number")
@@ -637,36 +659,57 @@ def documento(ej, ds, resultados, ruta):
     doc.save(ruta)
 
 
-def main(salida: Path) -> None:
+def _parametros(ej):
+    if "parametros" in ej:
+        return ej["parametros"]
+    if ej["procedimiento"] == "sem":
+        return {}
+    for _, proc, params in ej["corridas"]:
+        if proc == ej["procedimiento"]:
+            return params
+    return {}
+
+
+def main(salida: Path, solo: list[str] | None = None) -> None:
+    from resueltos_ejemplos2 import EJEMPLOS2
     salida.mkdir(parents=True, exist_ok=True)
     manifiesto = []
-    for ej in EJEMPLOS:
+    for ej in EJEMPLOS + EJEMPLOS2:
         carpeta = salida / ej["carpeta"]
+        params_cuadro = _parametros(ej)
+        entrada_manifiesto = {"carpeta": ej["carpeta"], "titulo": ej["titulo"], "tema": ej["tema"], "procedimiento": ej["procedimiento"],
+                              "modelo": ej.get("modelo", ""), "parametros": params_cuadro, "datos": ej.get("archivo") or "",
+                              "solucion": f"Solucion_{ej['carpeta']}.pdf",
+                              "descripcion": ej["corta"] + " " + (AVISO if ej.get("archivo") else "Caso hipotético con fines didácticos.")}
+        manifiesto.append(entrada_manifiesto)
+        if solo and ej["carpeta"][:2] not in solo:
+            continue
         carpeta.mkdir(exist_ok=True)
-        ds = armar_ds(ej["datos"])
-        ruta_sav = carpeta / ej["archivo"]
-        escribir_sav(ds.df, ds.variables, ruta_sav)
-        # se analiza la base RELEÍDA del .sav, igual que la abrirá el estudiante
-        df, vs = leer_archivo(ruta_sav)
-        ds = Dataset("gen", ej["archivo"], df, vs)
+        ds = None
+        if ej.get("datos"):
+            ds = armar_ds(ej["datos"])
+            ruta_sav = carpeta / ej["archivo"]
+            escribir_sav(ds.df, ds.variables, ruta_sav)
+            df, vs = leer_archivo(ruta_sav)          # se analiza la base RELEÍDA del .sav, igual que la abrirá el estudiante
+            ds = Dataset("gen", ej["archivo"], df, vs)
         resultados = {}
         for clave, proc, params in ej["corridas"]:
             if proc == "calcular_variable":
                 resultados[clave] = TR.calcular_variable(ds, **params)
+            elif proc in CALCULADORAS:
+                resultados[clave] = CALCULADORAS[proc](**params)
             else:
                 resultados[clave] = PROCEDIMIENTOS[proc](ds, **params)
             errores = [b.texto for b in resultados[clave].bloques if b.tipo == "texto" and b.nivel == "error"]
             assert not errores, (ej["carpeta"], clave, errores)
-        ds_vars = Dataset("gen", ej["archivo"], *leer_archivo(ruta_sav))
-        nombre_doc = f"Solucion_{ej['carpeta']}.docx"
-        documento(ej, ds_vars, resultados, carpeta / nombre_doc)
-        (carpeta / Path(ej["archivo"]).with_suffix(".txt").name).write_text(ej["corta"] + " Incluye la solución paso a paso. " + AVISO, encoding="utf-8")
-        manifiesto.append({"carpeta": ej["carpeta"], "titulo": ej["titulo"], "descripcion": ej["corta"] + " " + AVISO, "tema": ej["tema"],
-                           "procedimiento": ej["procedimiento"], "modelo": ej.get("modelo", ""), "datos": ej["archivo"], "solucion": nombre_doc})
+        ds_vars = Dataset("gen", ej["archivo"], *leer_archivo(carpeta / ej["archivo"])) if ds is not None else None
+        documento(ej, ds_vars, resultados, carpeta / f"Solucion_{ej['carpeta']}.docx")
+        if ds is not None:
+            (carpeta / Path(ej["archivo"]).with_suffix(".txt").name).write_text(ej["corta"] + " Incluye la solución paso a paso. " + AVISO, encoding="utf-8")
         print("listo", ej["carpeta"])
     (salida / "manifiesto.json").write_text(json.dumps(manifiesto, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2:] or None)

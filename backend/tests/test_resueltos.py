@@ -69,3 +69,18 @@ def test_validaciones(cliente, admin):
 def test_slug_malicioso(cliente):
     assert cliente.get("/api/resueltos/..%2F..%2Fapp/solucion").status_code == 404
     assert cliente.post("/api/resueltos/../abrir").status_code in (404, 405)
+
+
+def test_valores_del_cuadro_y_ejemplo_sin_base(cliente, admin):
+    # una calculadora (Bayes, Montecarlo) no trae base: basta la solución, y el cuadro se abre con los valores del caso
+    r = cliente.post("/api/resueltos", headers=admin,
+                     data={"titulo": "Bayes de prueba", "procedimiento": "bayes_prueba", "parametros": '{"prevalencia": 2, "sensibilidad": 95}'},
+                     files={"solucion": ("bayes.pdf", b"%PDF-1.4 x", "application/pdf")})
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert not e["tiene_datos"] and e["parametros"] == {"prevalencia": 2, "sensibilidad": 95}
+    assert cliente.post(f"/api/resueltos/{e['slug']}/abrir").status_code == 404
+    cliente.delete(f"/api/resueltos/{e['slug']}", headers=admin)
+    for malo in ("no es json", "[1, 2]"):
+        r = cliente.post("/api/resueltos", headers=admin, data={"titulo": "x", "parametros": malo}, files={"solucion": ("s.pdf", b"%PDF", "application/pdf")})
+        assert r.status_code == 400

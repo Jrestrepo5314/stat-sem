@@ -9,6 +9,8 @@ interface Props {
   bases?: ResumenDataset[]
   onEjecutar: (parametros: Record<string, unknown>) => Promise<void>
   onCerrar: () => void
+  /** Valores con que se abre el cuadro (los trae un ejemplo resuelto); solo se usan los de campos que existen. */
+  iniciales?: Record<string, unknown> | null
 }
 
 type Valores = Record<string, unknown>
@@ -30,9 +32,13 @@ function valoresIniciales(campos: Campo[]): Valores {
 }
 
 /** Cuadro de diálogo al estilo SPSS: lista de variables a la izquierda y campos destino a la derecha. */
-export default function DialogoAnalisis({ clave, variables, bases = [], onEjecutar, onCerrar }: Props) {
+export default function DialogoAnalisis({ clave, variables, bases = [], onEjecutar, onCerrar, iniciales }: Props) {
   const proc = useMemo(() => procedimiento(clave), [clave])
-  const [valores, setValores] = useState<Valores>(() => valoresIniciales(proc.campos))
+  const [valores, setValores] = useState<Valores>(() => {
+    const base = valoresIniciales(proc.campos)
+    for (const c of proc.campos) if (iniciales && c.clave in iniciales) base[c.clave] = iniciales[c.clave]
+    return base
+  })
   const [marcadas, setMarcadas] = useState<string[]>([])
   const [parA, setParA] = useState<string | null>(null)
   const [parB, setParB] = useState<string | null>(null)

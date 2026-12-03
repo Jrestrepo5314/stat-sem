@@ -86,7 +86,8 @@ def _meta(c: Path) -> dict[str, Any]:
 
 def _publico(m: dict[str, Any]) -> dict[str, Any]:
     return {"slug": m["slug"], "titulo": m["titulo"], "descripcion": m.get("descripcion", ""), "tema": m.get("tema", ""),
-            "procedimiento": m.get("procedimiento", ""), "modelo": m.get("modelo", ""), "fecha": m.get("fecha", ""),
+            "procedimiento": m.get("procedimiento", ""), "modelo": m.get("modelo", ""), "parametros": m.get("parametros") or {},
+            "fecha": m.get("fecha", ""),
             "tiene_datos": bool(m.get("datos")), "tiene_solucion": bool(m.get("solucion")),
             "nombre_datos": m.get("datos_original", ""), "nombre_solucion": m.get("solucion_original", "")}
 
@@ -131,12 +132,22 @@ async def _leer_subida(archivo: UploadFile | None, permitidas: set[str] | dict[s
 
 @router.post("/resueltos")
 async def subir(titulo: str = Form(...), descripcion: str = Form(""), tema: str = Form(""), procedimiento: str = Form(""),
-                modelo: str = Form(""), datos: UploadFile | None = None, solucion: UploadFile | None = None,
+                modelo: str = Form(""), parametros: str = Form(""), datos: UploadFile | None = None, solucion: UploadFile | None = None,
                 clave: str | None = Header(default=None, alias="X-Clave-Admin")) -> dict[str, Any]:
     _exigir_admin(clave)
     titulo = titulo.strip()
     if not titulo:
         raise HTTPException(400, "Escriba el título del ejemplo.")
+    params: dict[str, Any] = {}
+    if parametros.strip():
+        if len(parametros) > 8000:
+            raise HTTPException(400, "Los valores del cuadro son demasiado largos.")
+        try:
+            params = json.loads(parametros)
+        except ValueError:
+            raise HTTPException(400, "Los valores del cuadro deben ser un objeto JSON, por ejemplo {\"variables\": [\"it1\", \"it2\"]}.")
+        if not isinstance(params, dict):
+            raise HTTPException(400, "Los valores del cuadro deben ser un objeto JSON.")
     d = await _leer_subida(datos, EXT_DATOS, "datos")
     s = await _leer_subida(solucion, EXT_SOLUCION, "la solución")
     if d is None and s is None:
@@ -155,7 +166,7 @@ async def subir(titulo: str = Form(...), descripcion: str = Form(""), tema: str 
     c = CARPETA / slug
     c.mkdir(parents=True, exist_ok=False)
     meta: dict[str, Any] = {"slug": slug, "titulo": titulo[:200], "descripcion": descripcion.strip()[:3000], "tema": tema.strip()[:120],
-                            "procedimiento": procedimiento.strip()[:60], "modelo": modelo.strip()[:5000],
+                            "procedimiento": procedimiento.strip()[:60], "modelo": modelo.strip()[:5000], "parametros": params,
                             "fecha": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "orden": datetime.now(timezone.utc).timestamp()}
     if d is not None:
         (c / f"datos{d[2]}").write_bytes(d[0])
