@@ -88,12 +88,22 @@ def ruta_menu(proc):
     return "SEM → Construir un modelo" if proc == "sem" else ""
 
 
+WEB: dict = {}          # en modo web: {"url": ..., "slugs": {titulo: slug}}
+
+
 def seccion(i, ej, carpeta_rel, res, variables):
     ancla = ej["carpeta"]
     enlaces = []
-    if ej.get("archivo"):
-        enlaces.append(f"<a href='{E(carpeta_rel)}/{E(ej['carpeta'])}/{E(ej['archivo'])}'>Base: {E(ej['archivo'])}</a>")
-    enlaces.append(f"<a href='{E(carpeta_rel)}/{E(ej['carpeta'])}/Solucion_{E(ej['carpeta'])}.pdf'>Solución en PDF</a>")
+    slug = WEB.get("slugs", {}).get(ej["titulo"]) if WEB else None
+    if WEB and slug:
+        base = WEB["url"]
+        if ej.get("archivo"):
+            enlaces.append(f"<a href='{base}/api/resueltos/{slug}/datos' target='_blank' rel='noopener'>Descargar la base ({E(ej['archivo'])})</a>")
+        enlaces.append(f"<a href='{base}/api/resueltos/{slug}/solucion' target='_blank' rel='noopener'>Descargar la solución en PDF</a>")
+    else:
+        if ej.get("archivo"):
+            enlaces.append(f"<a href='{E(carpeta_rel)}/{E(ej['carpeta'])}/{E(ej['archivo'])}'>Base: {E(ej['archivo'])}</a>")
+        enlaces.append(f"<a href='{E(carpeta_rel)}/{E(ej['carpeta'])}/Solucion_{E(ej['carpeta'])}.pdf'>Solución en PDF</a>")
     if variables:
         filas = "".join(f"<tr><td><code>{E(v.nombre)}</code></td><td>{E(v.etiqueta)}</td><td>{E('; '.join(f'{k} = {l}' for k, l in v.etiquetas_valores.items()))}</td></tr>" for v in variables)
         datos = f"<details><summary>Variables de la base ({len(variables)})</summary><div class='tabla'><table><thead><tr><th>Variable</th><th>Etiqueta</th><th>Valores</th></tr></thead><tbody>{filas}</tbody></table></div></details>"
@@ -133,10 +143,11 @@ def seccion(i, ej, carpeta_rel, res, variables):
 
 CSS = """
 :root{--fondo:#f7f6f2;--papel:#fff;--tinta:#1f2937;--suave:#4b5563;--linea:#e5e1d8;--acento:#1f5f8b;--chip:#e8f0f7;--aviso:#92400e;--aviso-fondo:#fff7e6;--apa:#f1f6ee}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--fondo:#121722;--papel:#1b2231;--tinta:#e7ecf3;--suave:#aab4c3;--linea:#2c3546;--acento:#7cb7e6;--chip:#23324a;--aviso:#f4c27a;--aviso-fondo:#2b2414;--apa:#1e2a1f}}
-:root[data-theme="dark"]{--fondo:#121722;--papel:#1b2231;--tinta:#e7ecf3;--suave:#aab4c3;--linea:#2c3546;--acento:#7cb7e6;--chip:#23324a;--aviso:#f4c27a;--aviso-fondo:#2b2414;--apa:#1e2a1f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--fondo:#121722;--papel:#1b2231;--tinta:#e7ecf3;--suave:#aab4c3;--linea:#2c3546;--acento:#7cb7e6;--chip:#23324a;--aviso:#f4c27a;--aviso-fondo:#2b2414;--apa:#1e2a1f;color-scheme:dark}}
+:root[data-theme="dark"]{--fondo:#121722;--papel:#1b2231;--tinta:#e7ecf3;--suave:#aab4c3;--linea:#2c3546;--acento:#7cb7e6;--chip:#23324a;--aviso:#f4c27a;--aviso-fondo:#2b2414;--apa:#1e2a1f;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:980px;margin:0 auto;padding:24px 16px 80px}
+main{max-width:980px;margin:0 auto;padding-block:24px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.ejemplo>*{min-width:0}
 h1{font-size:30px;margin:8px 0}h2{font-size:21px;margin:0}h3{font-size:16px;margin:22px 0 6px;color:var(--acento)}h4.corrida{margin:16px 0 4px}h5{margin:12px 0 4px;font-size:14px}
 .intro{color:var(--suave)}.aviso-gen{background:var(--aviso-fondo);color:var(--aviso);padding:10px 12px;border-radius:6px;font-size:14px}
 #buscar{width:100%;padding:10px 12px;font-size:16px;border:1px solid var(--linea);border-radius:6px;background:var(--papel);color:var(--tinta);margin:12px 0}
@@ -176,9 +187,8 @@ def main(carpeta: Path, salida: Path) -> None:
         por_tema.setdefault(ej["tema"], []).append((i, ej))
         print("listo", i, ej["carpeta"])
     indice = "".join(f"<h4>{E(t)}</h4>" + "".join(f"<a href='#{e['carpeta']}'>{i:02d}. {E(e['titulo'])}</a>" for i, e in lista) for t, lista in por_tema.items() if lista)
-    doc = f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ejemplos resueltos · Estadística SEM</title><style>{CSS}</style></head><body><main>
-<p class="intro">Estadística · SEM · sem.jarestrepo.com (libre) y sem.xviaudeacademia.com (institucional)</p>
+    cuerpo = f"""<main>
+<p class="intro">Estadística · SEM · <a href="https://sem.jarestrepo.com" target="_blank" rel="noopener">sem.jarestrepo.com</a> (edición libre) y <a href="https://sem.xviaudeacademia.com" target="_blank" rel="noopener">sem.xviaudeacademia.com</a> (edición institucional)</p>
 <h1>Ejemplos resueltos: cómo hacerlos en la app y cómo leer los resultados</h1>
 <p class="intro">{len(ejemplos)} ejemplos. Cada uno trae el caso, los pasos en la app, las tablas que da la app (las mismas que obtendrá al repetirlo), la interpretación, un párrafo listo para copiar en estilo APA y ejercicios. En la app están en Archivo → Ejemplos resueltos: al abrir uno, el análisis aparece con las variables ya puestas.</p>
 <p class="aviso-gen">Las bases son simuladas con fines didácticos: no describen empresas ni personas reales. En la edición libre, algunos análisis (los marcados como institucionales en el menú) solo se pueden abrir en la edición institucional; la base y la solución sí se descargan en las dos.</p>
@@ -186,10 +196,22 @@ def main(carpeta: Path, salida: Path) -> None:
 <nav class="indice" id="indice">{indice}</nav>
 {''.join(secciones)}
 <p class="intro">Generado el {date.today().isoformat()} con las funciones de la app. Cite la aplicación: Restrepo-Morales, J. A. (2026). Estadística · SEM. https://doi.org/10.5281/zenodo.24600176</p>
-</main><script>{JS}</script></body></html>"""
+</main><script>{JS}</script>"""
+    if WEB:
+        doc = ('<title>Ejemplos resueltos SEM</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n'
+               f"<style>{CSS}</style>\n{cuerpo}")
+    else:
+        doc = (f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+               f"<title>Ejemplos resueltos · Estadística SEM</title><style>{CSS}</style></head><body>{cuerpo}</body></html>")
     salida.write_text(doc, encoding="utf-8")
     print(f"guía: {salida} ({salida.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    args = [a for a in sys.argv[1:] if not a.startswith("--web")]
+    web = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--web=")), None)
+    if web:
+        import httpx
+        WEB["url"] = web.rstrip("/")
+        WEB["slugs"] = {e["titulo"]: e["slug"] for e in httpx.get(f"{WEB['url']}/api/resueltos", timeout=60).json()}
+    main(Path(args[0]), Path(args[1]))
