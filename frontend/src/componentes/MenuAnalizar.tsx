@@ -21,6 +21,8 @@ const SINONIMOS: Record<string, string> = {
   riesgo: 'montecarlo incertidumbre', incertidumbre: 'montecarlo incertidumbre', probabilidad: 'bayes probabilidad proporcion', antes: 'relacionadas mediciones antes',
   despues: 'relacionadas mediciones despues', pronostico: 'pronostico pronosticar serie',
   tendencia: 'serie pronostico', covariable: 'ancova covariables', controlar: 'ancova parciales covariables', clasificar: 'discriminante conglomerados clasificar', porcentaje: 'proporcion porcentaje frecuencias', dimensiones: 'factorial dimensiones', atipicos: 'atipicos caja explorar',
+  validez: 'validez lawshe aiken', jueces: 'jueces lawshe aiken', juicio: 'jueces lawshe aiken', expertos: 'jueces lawshe aiken', lawshe: 'lawshe', aiken: 'aiken',
+  cvr: 'lawshe cvr', cvi: 'lawshe cvi', contenido: 'contenido lawshe', instrumento: 'escala jueces factorial fiabilidad',
 }
 
 function puntaje(p: Procedimiento, palabras: string[]): number {

@@ -10,6 +10,7 @@ from .avanzados import anova_medidas_repetidas, regresion_ordinal
 from .calculadoras import bayes_hipotesis, bayes_prueba, montecarlo
 from .multivariante import conglomerados_jerarquico, conglomerados_k_medias, factorial_exploratorio
 from .sem import ajustar_sem
+from .validez_contenido import validez_contenido
 from .spss_extra import (barras, chi_bondad, correlaciones_parciales, dispersion, fiabilidad, friedman, ks_una_muestra,
                          mcnemar, medias_por_grupo, regresion_logistica)
 
@@ -51,6 +52,7 @@ PROCEDIMIENTOS = {
     "regresion_multinomial": regresion_multinomial,
     "analisis_discriminante": analisis_discriminante,
     "serie_tiempo": serie_tiempo,
+    "validez_contenido": validez_contenido,
 }
 
 # Calculadoras: no usan una base de datos, solo los valores que escribe el usuario.

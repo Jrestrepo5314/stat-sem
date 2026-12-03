@@ -23,7 +23,7 @@ echo "== build del frontend"
 echo "== empaquetar"
 PAQUETE=$(mktemp -t stat-sem-XXXX.tar.gz)
 tar -czf "$PAQUETE" \
-  --exclude='backend/data/sesiones' --exclude='__pycache__' --exclude='.pytest_cache' \
+  --exclude='backend/data/sesiones' --exclude='backend/data/resueltos' --exclude='backend/data/clave_admin.sha256' --exclude='__pycache__' --exclude='.pytest_cache' \
   backend/app backend/scripts backend/tests backend/requirements.txt backend/data/ejemplos \
   frontend/dist deploy README.md
 

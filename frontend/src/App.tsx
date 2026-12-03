@@ -13,6 +13,8 @@ import LienzoSEM from './componentes/LienzoSEM'
 import ModalCita from './componentes/ModalCita'
 import ModalDonacion from './componentes/ModalDonacion'
 import ModalRegistro, { yaRegistrado } from './componentes/ModalRegistro'
+import ModalResueltos from './componentes/ModalResueltos'
+import type { EjemploResuelto } from './api'
 import type { Posiciones } from './sem/disposicion'
 import type { BloqueGrafo } from './tipos'
 import Resultados from './componentes/Resultados'
@@ -34,6 +36,7 @@ export default function App() {
   const [dialogo, setDialogo] = useState<string | null>(null)
   const [lienzoSEM, setLienzoSEM] = useState(false)
   const [verCita, setVerCita] = useState(false)
+  const [verResueltos, setVerResueltos] = useState(false)
   const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones }>({ sintaxis: '', posiciones: {} })
   const [ultimoGrafo, setUltimoGrafo] = useState<BloqueGrafo | null>(null)
   const onCambioSEM = useCallback((sintaxis: string, posiciones: Posiciones) => setModeloSEM({ sintaxis, posiciones }), [])
@@ -87,6 +90,19 @@ export default function App() {
       }
     } catch (e) { avisar((e as Error).message) }
   }, [cargarLista, abrirDataset, avisar, sembrarSEM])
+
+  /** Ejemplo resuelto: abre su base y, si lo trae, el cuadro del análisis o el modelo SEM en el lienzo. */
+  const abrirResuelto = useCallback(async (e: EjemploResuelto) => {
+    const r = await api.abrirResuelto(e.slug)
+    await cargarLista(); await abrirDataset(r.id); setPestana('datos')
+    avisar(`Abierto ${r.nombre}: ${r.n_filas} casos, ${r.n_variables} variables`, 'info')
+    if (e.modelo) sembrarSEM(e.modelo)
+    else if (e.procedimiento === 'sem') setLienzoSEM(true)
+    else if (e.procedimiento && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento)) {
+      if (ofrecido(edicion, e.procedimiento)) setDialogo(e.procedimiento)
+      else avisar('El análisis de este ejemplo está en la edición institucional; la base sí quedó abierta.', 'info')
+    }
+  }, [cargarLista, abrirDataset, avisar, sembrarSEM, edicion])
 
   // Parámetros de la URL, con los que el tutor del libro llega aquí con todo preparado:
   //   ?abrir=<url>       descarga y abre ese conjunto de datos (sitios del autor o Zenodo)
@@ -198,6 +214,7 @@ export default function App() {
             {item('Abrir datos… (.sav, .csv, .xlsx)', () => inputArchivo.current?.click())}
             {item('Abrir la encuesta de ejemplo', () => abrirEjemplo('encuesta_demo', false))}
             {item('Abrir la base del taller GAR-03', () => abrirEjemplo('gar03', false))}
+            {item('Ejemplos resueltos…', () => setVerResueltos(true))}
             {item('Nuevo conjunto de datos', nuevo)}
             {item('Guardar como .sav', () => descargar('sav'), !hayDatos)}
             {item('Exportar a CSV', () => descargar('csv'), !hayDatos)}
@@ -278,6 +295,7 @@ export default function App() {
                 <button onClick={() => abrirEjemplo('encuesta_demo', true)} title="Abre la encuesta con su modelo ya escrito en el lienzo: solo queda pulsar Estimar">Ver un SEM de ejemplo, listo para estimar</button>
                 <button onClick={() => abrirEjemplo('gar03', false)} title="120 mipymes: sector, tamaño, ventas en línea, ventas, madurez digital, satisfacción y crédito">Abrir la base del taller GAR-03</button>
               </div>
+              <p className="o-bien">¿Quiere aprender con casos completos? <button className="enlace" onClick={() => setVerResueltos(true)}>Vea los ejemplos resueltos</button>: cada uno trae la base y la solución paso a paso.</p>
               <p className="o-bien">¿Va a usar la aplicación en su trabajo? <button className="enlace" onClick={() => setVerCita(true)}>Vea cómo citarla</button></p>
             </div>
           )}
@@ -287,6 +305,7 @@ export default function App() {
       </main>
 
       {verCita && <ModalCita onCerrar={() => setVerCita(false)} />}
+      {verResueltos && <ModalResueltos onCerrar={() => setVerResueltos(false)} onAbrir={abrirResuelto} />}
       {verDonacion && edicion?.donacion && <ModalDonacion donacion={edicion.donacion} onCerrar={() => setVerDonacion(false)} />}
       {edicion?.registro && !registrado && <ModalRegistro urlInstitucional={edicion.url_institucional} onListo={() => setRegistrado(true)} />}
       {dialogo && (activo || esCalculadora(dialogo)) && (

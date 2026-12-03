@@ -7,6 +7,7 @@ from pathlib import Path
 # (sesiones y suscriptores) en una carpeta temporal. La edición libre se prueba aparte en test_edicion.py.
 os.environ.setdefault("STATSEM_EDICION", "institucional")
 os.environ.setdefault("STATSEM_DATOS", tempfile.mkdtemp(prefix="statsem_"))
+os.environ.setdefault("STATSEM_RESUELTOS", tempfile.mkdtemp(prefix="statsem_resueltos_"))
 
 import pytest
 from fastapi.testclient import TestClient

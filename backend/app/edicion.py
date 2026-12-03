@@ -26,7 +26,7 @@ LIBRES = frozenset({
     # pruebas no paramétricas
     "mann_whitney", "kruskal_wallis", "wilcoxon", "friedman", "mcnemar", "chi_bondad", "ks_una_muestra",
     # correlación, regresión lineal y escala
-    "correlaciones", "regresion_lineal", "fiabilidad",
+    "correlaciones", "regresion_lineal", "fiabilidad", "validez_contenido",
     # calculadora y modelo de ecuaciones estructurales
     "bayes_prueba", "sem",
     # transformaciones sencillas

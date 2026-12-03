@@ -290,6 +290,29 @@ export const PROCEDIMIENTOS: Procedimiento[] = [
     ],
   },
   {
+    clave: 'validez_contenido', titulo: 'Validez de contenido por jueces expertos (Lawshe, CVR, CVI, V de Aiken)', menu: 'Escala',
+    guia: {
+      para: 'Saber qué preguntas de su instrumento aprueban los jueces expertos antes de aplicarlo: CVR y CVI de Lawshe, CVR\' de Tristán-López, I-CVI y kappa de Polit y Beck, y V de Aiken.',
+      como: 'Lo habitual: cada caso es un juez y cada variable un ítem, con la calificación de ese juez (por ejemplo 1 = no necesario, 2 = útil, 3 = esencial). Si su planilla tiene un ítem por fila y un juez por columna, cambie la disposición y pase las columnas de los jueces.',
+      ejemplo: '7 jueces califican 20 preguntas de 1 a 4 en relevancia; cuentan como favorables el 3 y el 4.',
+      lectura: 'Un ítem se conserva si su CVR alcanza el valor crítico exacto, si su I-CVI llega al mínimo (1.00 con 5 jueces o menos, 0.78 con 6 o más) y si la V de Aiken es 0.70 o más con el límite inferior por encima de 0.50. Si evaluaron claridad, coherencia y relevancia por separado, corra el análisis una vez por criterio.',
+    },
+    campos: [
+      { clave: 'disposicion', etiqueta: 'Cómo están los datos', tipo: 'select', porDefecto: 'jueces_filas', opciones: [
+        { valor: 'jueces_filas', etiqueta: 'Cada caso es un juez; cada variable, un ítem' },
+        { valor: 'items_filas', etiqueta: 'Cada caso es un ítem; cada variable, un juez' }] },
+      { clave: 'variables', etiqueta: 'Ítems (o, si cada caso es un ítem, las columnas de los jueces)', tipo: 'variables', requerido: true, numerica: true },
+      { clave: 'variable_item', etiqueta: 'Nombre del ítem (opcional, solo si cada caso es un ítem)', tipo: 'variable' },
+      { clave: 'favorables', etiqueta: 'Valores que cuentan como favorables («esencial» o «relevante»)', tipo: 'texto', ayuda: 'Por ejemplo 3, o 3,4, o 4-5. Vacío: la categoría más alta en escalas de 3 puntos y las dos más altas en las demás.' },
+      { clave: 'escala_min', etiqueta: 'Mínimo de la escala (0 o vacío = automático)', tipo: 'numero', porDefecto: 0 },
+      { clave: 'escala_max', etiqueta: 'Máximo de la escala (0 o vacío = automático)', tipo: 'numero', porDefecto: 0 },
+      { clave: 'alfa', etiqueta: 'Nivel de significación para Lawshe', tipo: 'select', porDefecto: '0.05', opciones: [{ valor: '0.05', etiqueta: '0.05 (lo habitual)' }, { valor: '0.01', etiqueta: '0.01' }] },
+      { clave: 'indices', etiqueta: 'Índices que se muestran', tipo: 'select', porDefecto: 'todos', opciones: [
+        { valor: 'todos', etiqueta: 'Todos' }, { valor: 'lawshe', etiqueta: 'Lawshe y Tristán-López (CVR, CVI)' },
+        { valor: 'polit', etiqueta: 'Polit y Beck (I-CVI, kappa, S-CVI)' }, { valor: 'aiken', etiqueta: 'V de Aiken' }] },
+    ],
+  },
+  {
     clave: 'factorial_exploratorio', titulo: 'Análisis factorial exploratorio', menu: 'Reducción de dimensiones',
     guia: { para: 'Descubrir qué preguntas van juntas y cuántas dimensiones hay detrás de un cuestionario.', como: 'Todas las preguntas del cuestionario (numéricas o de escala). Deje el número de factores en 0 para que lo decida el criterio de Kaiser.', ejemplo: 'las nueve preguntas de clima, compromiso y desempeño.', lectura: 'Mire primero KMO (0.70 o más) y Bartlett (Sig. menor que 0.05). En la matriz rotada, cada pregunta pertenece al componente donde carga 0.50 o más.' },
     campos: [

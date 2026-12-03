@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 backend/data/sesiones/
+backend/data/resueltos/
+backend/data/clave_admin.sha256
 frontend/node_modules/
 frontend/dist/
 frontend/test/capturas/

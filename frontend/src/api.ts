@@ -80,11 +80,41 @@ export const api = {
   urlExportar: (id: string, formato: 'sav' | 'csv') =>
     `${BASE}/datasets/${id}/exportar?formato=${formato}&cliente=${encodeURIComponent(CLIENTE)}`,
 
+  /** Biblioteca de ejemplos resueltos: cualquiera la lee; solo el administrador sube y borra. */
+  listarResueltos: () => pedir<EjemploResuelto[]>('/resueltos'),
+  abrirResuelto: (slug: string) => pedir<ResumenDataset>(`/resueltos/${encodeURIComponent(slug)}/abrir`, { method: 'POST' }),
+  urlSolucion: (slug: string) => `${BASE}/resueltos/${encodeURIComponent(slug)}/solucion`,
+  urlDatosResuelto: (slug: string) => `${BASE}/resueltos/${encodeURIComponent(slug)}/datos`,
+  comprobarClave: (clave: string) => pedir<{ ok: boolean }>('/resueltos/admin', { headers: { 'X-Clave-Admin': clave } }),
+  subirResuelto: (clave: string, campos: Record<string, string>, datos: File | null, solucion: File | null) => {
+    const fd = new FormData()
+    for (const [k, v] of Object.entries(campos)) fd.append(k, v)
+    if (datos) fd.append('datos', datos)
+    if (solucion) fd.append('solucion', solucion)
+    return pedir<EjemploResuelto>('/resueltos', { method: 'POST', body: fd, headers: { 'X-Clave-Admin': clave } })
+  },
+  borrarResuelto: (clave: string, slug: string) =>
+    pedir<{ ok: boolean }>(`/resueltos/${encodeURIComponent(slug)}`, { method: 'DELETE', headers: { 'X-Clave-Admin': clave } }),
+
   /** Edición que corre (libre o institucional): registro, procedimientos ofrecidos y datos para donar. */
   edicion: () => pedir<Edicion>('/edicion'),
   autorizacion: () => pedir<{ version: string; texto: string }>('/autorizacion'),
   registrar: (correo: string, nombre: string, acepta: boolean) =>
     pedir<{ ok: boolean; baja?: string }>('/registro', json({ correo, nombre, acepta })),
+}
+
+export interface EjemploResuelto {
+  slug: string
+  titulo: string
+  descripcion: string
+  tema: string
+  procedimiento: string          // análisis cuyo cuadro se abre después de cargar la base (opcional)
+  modelo: string                 // sintaxis SEM que se deja en el lienzo (opcional)
+  fecha: string
+  tiene_datos: boolean
+  tiene_solucion: boolean
+  nombre_datos: string
+  nombre_solucion: string
 }
 
 export interface Edicion {

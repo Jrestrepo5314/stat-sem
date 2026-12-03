@@ -47,7 +47,7 @@ jobs:
       - name: Subir
         run: |
           rsync -az --delete -e "ssh -i ~/.ssh/vps" \
-            --exclude 'data/sesiones' --exclude 'data/institucional' --exclude 'data/suscriptores.jsonl' --exclude 'data/secreto_baja.txt' \
+            --exclude 'data/sesiones' --exclude 'data/institucional' --exclude 'data/suscriptores.jsonl' --exclude 'data/secreto_baja.txt' --exclude 'data/resueltos' --exclude 'data/clave_admin.sha256' \
             --exclude '__pycache__' --exclude '.pytest_cache' \
             backend/app backend/scripts backend/tests backend/requirements.txt backend/data \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/stat-sem/backend/"
