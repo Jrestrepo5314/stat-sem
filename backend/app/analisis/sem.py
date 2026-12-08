@@ -13,7 +13,8 @@ from ..formato import p_valor, r, tabla, texto
 from ..modelos import BloqueGrafo, Salida
 from .sem_calidad import bloques_estructura, bloques_medicion
 
-ESTIMADORES = {"ML": "MLW", "ULS": "ULS", "GLS": "GLS", "DWLS": "DWLS", "FIML": "FIML"}
+# MLM: máxima verosimilitud con errores típicos y chi-cuadrado robustos (Satorra-Bentler); la estimación es la misma de ML
+ESTIMADORES = {"ML": "MLW", "MLM": "MLW", "ULS": "ULS", "GLS": "GLS", "DWLS": "DWLS", "FIML": "FIML"}
 OPERADORES = {"=~": "Modelo de medición (cargas)", "~": "Modelo estructural (regresiones)", "~~": "Varianzas y covarianzas"}
 
 
@@ -201,6 +202,23 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(f"La estimación falló: {e}", "error")])
 
     est = _nombres_visibles(modelo.inspect(std_est=True))
+    # el modelo como matrices con sus derivadas: de ahí salen los índices de modificación y la corrección robusta
+    lineal = robusto = None
+    aviso_robusto = None
+    if obj == "MLW":
+        try:
+            from . import sem_derivadas
+            en_datos = list(modelo.vars["observed"])
+            lineal = sem_derivadas.ModeloLineal(est, [c.replace(SEP, ":") for c in en_datos], modelo.mx_cov, n)
+            if estimador == "MLM":
+                if len(en_datos) > sem_derivadas.MAX_VARIABLES:
+                    aviso_robusto = f"La corrección robusta admite hasta {sem_derivadas.MAX_VARIABLES} variables observadas; el modelo tiene {len(en_datos)}. Se muestran los resultados de máxima verosimilitud sin corregir."
+                else:
+                    robusto = lineal.robusto(df[en_datos].to_numpy(float))
+                    est = sem_derivadas.aplicar_robusto(est, lineal, robusto)
+        except Exception:  # noqa: BLE001 - un cálculo adicional no debe tumbar la salida principal
+            if estimador == "MLM" and robusto is None:
+                aviso_robusto = "No se pudo calcular la corrección robusta: se muestran los resultados de máxima verosimilitud sin corregir."
     dimensiones = _dimensiones(sintaxis, latentes)
     est["clase"] = [_clase(f, latentes, dimensiones) for _, f in est.iterrows()]
     bloques = []
@@ -219,8 +237,10 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
                           p_valor(_float(fila.get("p-value")))])
         bloques.append(tabla(titulo, ["Variable", "Op.", "Variable", "Estimación", "Estandarizada",
                                       "Error típ.", "z", "Sig."], filas,
-                             notas=["Los parámetros sin error típico son los fijados a 1 para identificar el constructo."]
-                             if clase == "=~" else []))
+                             notas=(["Los parámetros sin error típico son los fijados a 1 para identificar el constructo."] if clase == "=~" else [])
+                             + (["Errores típicos robustos (Satorra-Bentler): no suponen que las respuestas sigan la curva normal."] if robusto and clase != "~~" else [])))
+    if aviso_robusto:
+        bloques.append(texto(aviso_robusto, "aviso"))
 
     try:
         st = semopy.calc_stats(modelo).iloc[0]
@@ -230,9 +250,19 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
                  ["CFI", st["CFI"]], ["TLI", st["TLI"]], ["NFI", st["NFI"]], ["GFI", st["GFI"]], ["AGFI", st["AGFI"]],
                  ["RMSEA", st["RMSEA"]], ["SRMR", _srmr(modelo)],
                  ["AIC", st["AIC"]], ["BIC", st["BIC"]], ["Log-verosimilitud", st["LogLik"]]]
-        notas = [f"Estimador: {estimador}. N = {n}.",
+        notas = [f"Estimador: {'máxima verosimilitud robusta (MLM, Satorra-Bentler)' if estimador == 'MLM' else estimador}. N = {n}.",
                  "Referencias habituales: CFI y TLI ≥ 0.90 (mejor ≥ 0.95); RMSEA ≤ 0.08 (mejor ≤ 0.06); SRMR ≤ 0.08."]
+        if robusto:
+            from . import sem_derivadas
+            filas[4:4] = sem_derivadas.filas_ajuste_robusto(robusto)
+            notas.append("Con el estimador robusto lea el chi-cuadrado, el CFI, el TLI y el RMSEA robustos: corrigen el efecto de las respuestas que no siguen la curva normal. "
+                         "Un factor de corrección por encima de 1 indica colas más pesadas que las de la normal; cerca de 1, que la corrección casi no cambia nada.")
         bloques.append(tabla("Índices de ajuste global", ["Índice", "Valor"], filas, notas=notas))
+        if lineal is not None:
+            try:
+                bloques.extend(sem_derivadas_bloques(lineal))
+            except Exception as e:  # noqa: BLE001
+                bloques.append(texto(f"No se pudieron calcular los índices de modificación: {e}", "aviso"))
     except Exception as e:
         bloques.append(texto(f"No se pudieron calcular los índices de ajuste: {e}", "aviso"))
 
@@ -270,6 +300,11 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         return grupos, (mg.bloques_invarianza_cb(grupos, medicion)
                         + mg.bloques_rutas_cb(grupos, sintaxis, obj, lambda d: _con_productos(d, productos)))
     return _con_grupos(salida, grupo, armar_cb)
+
+
+def sem_derivadas_bloques(lineal) -> list:
+    from . import sem_derivadas
+    return sem_derivadas.bloques_modificacion(lineal)
 
 
 def _float(x):
