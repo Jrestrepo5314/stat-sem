@@ -286,3 +286,25 @@ def validez_planilla():
     meta = {"item": ("Ítem (número y enunciado)", {})}
     meta.update({f"juez{j:02d}": (f"Calificación de claridad del juez {j}", clar) for j in range(1, 11)})
     return df, meta, {}
+
+
+def sem_moderacion():
+    """320 empleados de una cadena de tiendas: la capacitación mejora el desempeño, y lo mejora más cuando el empleado
+    tiene autonomía para aplicar lo aprendido (la autonomía modera el efecto)."""
+    r = RNG(4001)
+    n = 320
+    cap = r.normal(size=n)
+    aut = 0.30 * cap + np.sqrt(1 - .30 ** 2) * r.normal(size=n)
+    des = 0.35 * cap + 0.25 * aut + 0.22 * cap * aut + 0.80 * r.normal(size=n)
+    des = (des - des.mean()) / des.std()
+    df = pd.DataFrame({"empleado": np.arange(1, n + 1)})
+    textos = {"cap1": "La capacitación que recibí fue suficiente", "cap2": "Lo que me enseñaron sirve para mi trabajo", "cap3": "La capacitación fue de buena calidad",
+              "aut1": "Decido cómo organizar mis tareas", "aut2": "Puedo resolver problemas sin pedir permiso", "aut3": "Mi jefe confía en mis decisiones",
+              "des1": "Cumplo mis metas de ventas", "des2": "Atiendo bien a los clientes", "des3": "Cometo pocos errores en mi trabajo"}
+    for pref, lat in (("cap", cap), ("aut", aut), ("des", des)):
+        for i, c in enumerate([.85, .8, .78], 1):
+            df[f"{pref}{i}"] = _likert(c * lat + np.sqrt(1 - c * c) * r.normal(size=n), 7)
+    escala7 = {"1": "Totalmente en desacuerdo", "4": "Ni de acuerdo ni en desacuerdo", "7": "Totalmente de acuerdo"}
+    meta = {"empleado": ("Número del empleado", {})}
+    meta.update({k: (t, escala7) for k, t in textos.items()})
+    return df, meta

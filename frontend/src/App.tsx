@@ -41,9 +41,9 @@ export default function App() {
   const [verCita, setVerCita] = useState(false)
   const [verResueltos, setVerResueltos] = useState(false)
   const [guia, setGuia] = useState<{ titulo: string | null } | null>(null)    // guía de ejemplos abierta (y ejemplo al que salta)
-  const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones }>({ sintaxis: '', posiciones: {} })
+  const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones; estimador?: string }>({ sintaxis: '', posiciones: {} })
   const [ultimoGrafo, setUltimoGrafo] = useState<BloqueGrafo | null>(null)
-  const onCambioSEM = useCallback((sintaxis: string, posiciones: Posiciones) => setModeloSEM({ sintaxis, posiciones }), [])
+  const onCambioSEM = useCallback((sintaxis: string, posiciones: Posiciones) => setModeloSEM((m) => ({ ...m, sintaxis, posiciones })), [])
   const [menuAbierto, setMenuAbierto] = useState<string | null>(null)
   const [mensaje, setMensaje] = useState<{ texto: string; tipo: 'error' | 'info' } | null>(null)
   const [filaActiva, setFilaActiva] = useState<number | null>(null)
@@ -76,8 +76,8 @@ export default function App() {
   useEffect(() => { cargarLista() }, [cargarLista])
 
   /** Deja el modelo en el lienzo y lo abre: es lo que hace fácil «ver un SEM». */
-  const sembrarSEM = useCallback((sintaxis: string) => {
-    setModeloSEM({ sintaxis, posiciones: {} })
+  const sembrarSEM = useCallback((sintaxis: string, estimador?: string) => {
+    setModeloSEM({ sintaxis, posiciones: {}, estimador })
     setUltimoGrafo(null)
     setLienzoSEM(true)
   }, [])
@@ -108,7 +108,7 @@ export default function App() {
     const r = await api.abrirResuelto(e.slug)
     await cargarLista(); await abrirDataset(r.id); setPestana('datos')
     avisar(`Abierto ${r.nombre}: ${r.n_filas} casos, ${r.n_variables} variables`, 'info')
-    if (e.modelo) sembrarSEM(e.modelo)
+    if (e.modelo) sembrarSEM(e.modelo, typeof e.parametros?.estimador === 'string' ? e.parametros.estimador : undefined)
     else if (e.procedimiento === 'sem') setLienzoSEM(true)
     else if (e.procedimiento && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento)) {
       if (ofrecido(edicion, e.procedimiento)) { setIniciales(valores ? { clave: e.procedimiento, valores } : null); setDialogo(e.procedimiento) }
@@ -351,7 +351,7 @@ export default function App() {
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}
       {lienzoSEM && activo && (
-        <LienzoSEM datasetId={activo.id} nCasos={activo.n_filas} variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones}
+        <LienzoSEM datasetId={activo.id} nCasos={activo.n_filas} variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones} estimadorInicial={modeloSEM.estimador}
           estimaciones={ultimoGrafo} onCambio={onCambioSEM}
           onCerrar={() => setLienzoSEM(false)} onEjecutar={(p) => ejecutar('sem', p)} />
       )}

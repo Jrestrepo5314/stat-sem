@@ -123,3 +123,58 @@ def test_las_cadenas_admiten_varios_mediadores_y_no_dan_vueltas():
     assert all(len(set(c)) == len(c) for c in cadenas)
     assert cadenas == sorted(cadenas, key=lambda c: (len(c), c))
     assert np.all([len(c) >= 3 for c in cadenas])
+
+
+# ---------------------------------------------------------------- gráfico de pendientes simples
+
+def _referencia_pendientes(modelo):
+    import csv
+    from pathlib import Path
+    with open(Path(__file__).parent / "pendientes_referencia.csv", encoding="utf-8") as f:
+        return {(float(r["nivel"]), r["extremo"]): float(r["valor"]) for r in csv.DictReader(f) if r["modelo"] == modelo}
+
+
+def test_las_rectas_de_pls_son_las_de_slope_analysis_de_seminr(sav_demo):
+    df, _ = pyreadstat.read_sav(str(sav_demo))
+    esp = pls.leer_sintaxis(MOD_CONSTRUCTO)
+    est = pls.Estimador(esp)
+    res = est.resolver(df[esp.indicadores_base].dropna().to_numpy(float))
+    rectas = pls.rectas_pls(res["B"], *est.motor.moderaciones[0])
+    ref = _referencia_pendientes("pls")
+    for nivel, (izq, der) in zip((-1.0, 0.0, 1.0), rectas):
+        assert izq == pytest.approx(ref[(nivel, "izq")], abs=1e-9) and der == pytest.approx(ref[(nivel, "der")], abs=1e-9)
+
+
+def test_las_rectas_entre_observadas_son_la_prediccion_de_lm(sav_demo):
+    from app.analisis.sem_calidad import rectas_observadas
+    df, _ = pyreadstat.read_sav(str(sav_demo))
+    d = df[["antiguedad", "salario", "des1"]].dropna()
+    xc, mc = d["antiguedad"] - d["antiguedad"].mean(), d["salario"] - d["salario"].mean()
+    b = np.linalg.lstsq(np.column_stack([np.ones(len(d)), xc, mc, xc * mc]), d["des1"].to_numpy(float), rcond=None)[0]
+    coef = {("antiguedad", "des1"): (b[1],), ("salario", "des1"): (b[2],), ("antiguedad:salario", "des1"): (b[3],)}
+    rectas, x0, x1 = rectas_observadas(d, coef, "antiguedad", "salario", "des1")
+    ref = _referencia_pendientes("observadas")
+    assert (x0, x1) == pytest.approx((ref[(0.0, "x0")], ref[(0.0, "x1")]), abs=1e-9)
+    for nivel, (izq, der) in zip((-1.0, 0.0, 1.0), rectas):
+        assert izq == pytest.approx(ref[(nivel, "izq")], abs=1e-8) and der == pytest.approx(ref[(nivel, "der")], abs=1e-8)
+
+
+@pytest.mark.parametrize("parametros, titulo", [
+    (dict(sintaxis=MOD_CONSTRUCTO, estimador="PLS", replicas=0), "Pendientes simples · compromiso → desempeno según clima"),
+    (dict(sintaxis="des1 ~ antiguedad + salario + antiguedad:salario", estimador="ML"), "Pendientes simples · antiguedad → des1 según salario"),
+])
+def test_el_grafico_de_pendientes_sale_tras_la_tabla_de_moderacion(cliente, ds_id, parametros, titulo):
+    s = analizar(cliente, ds_id, "sem", **parametros)
+    assert not _texto_error(s), s["bloques"]
+    titulos = [b.get("titulo") for b in s["bloques"]]
+    i = titulos.index("Moderación (pendientes simples)")
+    fig = s["bloques"][i + 1]
+    assert fig["tipo"] == "figura" and fig["titulo"] == titulo
+    assert fig["svg"].startswith("<svg") and fig["svg"].count('stroke-width="2.5"') == 6      # tres rectas y sus tres muestras en la leyenda
+    assert "bajo (−1 DT)" in fig["svg"] and "alto (+1 DT)" in fig["svg"]
+    assert any("paralelas" in n for n in fig["notas"])
+
+
+def test_sin_moderacion_no_hay_grafico_de_pendientes(cliente, ds_id):
+    s = analizar(cliente, ds_id, "sem", sintaxis=MEDIACION, estimador="PLS", replicas=0)
+    assert not any(b["tipo"] == "figura" for b in s["bloques"])

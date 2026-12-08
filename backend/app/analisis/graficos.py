@@ -149,6 +149,31 @@ def svg_qq(s: pd.Series, nombre: str, titulo_y: str = "Valor observado") -> str:
     return lz.svg(f"Gráfico Q-Q normal de {nombre}: si los puntos siguen la recta, la distribución se parece a la normal")
 
 
+def svg_pendientes(nombre_x: str, nombre_y: str, nombre_m: str, lineas: list[tuple[float, float]], x0: float, x1: float,
+                   titulo_x: str, titulo_y: str) -> str:
+    """Pendientes simples: una recta por nivel del moderador (bajo, en la media, alto). Cada recta se da por su altura
+    en x0 y en x1. Las tres se distinguen por el color y también por el trazo, para que se lean en blanco y negro."""
+    ys = [y for par in lineas for y in par]
+    rango = (max(ys) - min(ys)) or 1.0
+    lz = _Lienzo(x0, x1, min(ys) - rango * 0.08, max(ys) + rango * 0.26, titulo_x, titulo_y)    # arriba queda sitio para la leyenda
+    estilos = ((ROJO, "7 5", "bajo (−1 DT)"), (GRIS, "2 4", "en la media"), (AZUL, "", "alto (+1 DT)"))
+    corto = nombre_m if len(nombre_m) <= 16 else nombre_m[:15] + "…"
+    paso = (ANCHO - MI - MD) / 3
+    for i, ((ya, yb), (color, trazo, rotulo)) in enumerate(zip(lineas, estilos)):
+        guion = f' stroke-dasharray="{trazo}"' if trazo else ""
+        lz.p.append(f'<line x1="{lz.px(x0):.1f}" y1="{lz.py(ya):.1f}" x2="{lz.px(x1):.1f}" y2="{lz.py(yb):.1f}" stroke="{color}" stroke-width="2.5"{guion}/>')
+        for x, y in ((x0, ya), (x1, yb)):
+            lz.p.append(f'<circle cx="{lz.px(x):.1f}" cy="{lz.py(y):.1f}" r="3.5" fill="{color}"/>')
+        lx = MI + 10 + i * paso
+        lz.p.append(f'<line x1="{lx:.1f}" y1="{MS + 12}" x2="{lx + 26:.1f}" y2="{MS + 12}" stroke="{color}" stroke-width="2.5"{guion}/>')
+        lz.p.append(f'<text x="{lx + 32:.1f}" y="{MS + 16}" font-size="11" fill="{TINTA}">{escape(corto)} {rotulo}</text>')
+    return lz.svg(f"Pendientes simples: efecto de {nombre_x} sobre {nombre_y} cuando {nombre_m} está bajo, en la media y alto")
+
+
+NOTA_PENDIENTES = ("Cada recta es la relación para un nivel del moderador. Si las tres van paralelas, el moderador no cambia el efecto; "
+                   "cuanto más se abren o se cruzan, más lo cambia. DT: desviación típica.")
+
+
 def figura(titulo: str, svg: str, notas: list[str] | None = None) -> BloqueFigura:
     return BloqueFigura(titulo=titulo, svg=svg, notas=notas or [])
 

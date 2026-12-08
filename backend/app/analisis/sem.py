@@ -281,7 +281,7 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
             bloques.append(texto("No se pudo hacer el remuestreo: el modelo no se deja estimar en las muestras repetidas.", "aviso"))
     desv = {m: float(base[m].std(ddof=1)) for _, m in productos.values()}
     for armar, que in ((lambda: bloques_medicion(modelo, est, latentes, df), "la confiabilidad y la validez"),
-                       (lambda: bloques_estructura(modelo, est, boot, desv), "el R cuadrado y los efectos indirectos")):
+                       (lambda: bloques_estructura(modelo, est, boot, desv, base), "el R cuadrado y los efectos indirectos")):
         try:
             bloques.extend(armar())
         except Exception as e:  # noqa: BLE001 - un cálculo adicional no debe tumbar la salida principal

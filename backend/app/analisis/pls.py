@@ -20,6 +20,7 @@ from scipy import stats
 
 from ..almacen import Dataset
 from ..formato import p_valor, r, tabla, texto
+from .graficos import NOTA_PENDIENTES, figura, svg_pendientes
 from ..modelos import BloqueGrafo, Salida
 
 TITULO = "Modelo de rutas PLS-SEM"
@@ -553,8 +554,13 @@ def _bloque_moderacion(motor: Motor, res: dict, inf: dict | None) -> list:
         return []
     c = motor.esp.constructos
     etiquetas = ("bajo (una desviación típica por debajo de la media)", "en la media", "alto (una desviación típica por encima de la media)")
-    filas, lecturas = [], []
+    filas, lecturas, figuras = [], [], []
     for j, (d, x, m, t) in enumerate(motor.moderaciones):
+        figuras.append(figura(f"Pendientes simples · {c[x]} → {c[d]} según {c[m]}",
+                              svg_pendientes(c[x], c[d], c[m], rectas_pls(res["B"], d, x, m, t), -1.0, 1.0,
+                                             f"{c[x]} (desviaciones típicas respecto a su media)", f"{c[d]} esperado (desviaciones típicas)"),
+                              [NOTA_PENDIENTES, f"Todo va en puntajes estandarizados: el cero es la media. El eje horizontal recorre {c[x]} "
+                               "desde una desviación típica por debajo de su media hasta una por encima."]))
         for q, etiqueta in enumerate(etiquetas):
             i = 3 * j + q
             fila = [f"{c[x]} → {c[d]}", f"{c[m]} {etiqueta}", res["pendientes"][i]]
@@ -574,7 +580,13 @@ def _bloque_moderacion(motor: Motor, res: dict, inf: dict | None) -> list:
     cab = ["Efecto", "Nivel del moderador", "Coeficiente"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else [])
     return [tabla("Moderación (pendientes simples)", cab, filas,
                   notas=["Cada fila es el efecto del predictor sobre el constructo explicado para un nivel del moderador. Si los tres coeficientes se parecen, el moderador no cambia la relación.",
-                         "Se estima en dos etapas: primero los puntajes de cada constructo y después su producto como un predictor más."] + lecturas)]
+                         "Se estima en dos etapas: primero los puntajes de cada constructo y después su producto como un predictor más."] + lecturas)] + figuras
+
+
+def rectas_pls(B: np.ndarray, d: int, x: int, m: int, t: int) -> list[tuple[float, float]]:
+    """Altura de cada recta de pendientes simples en x = −1 y x = +1, para el moderador bajo, en la media y alto:
+    y = (b_x + b_xm · nivel) · x + b_m · nivel. Es el gráfico de SmartPLS y de slope_analysis de seminr."""
+    return [(-(B[d, x] + B[d, t] * nivel) + B[d, m] * nivel, (B[d, x] + B[d, t] * nivel) + B[d, m] * nivel) for nivel in NIVELES]
 
 
 def _ic(inf: float, sup: float) -> str | None:

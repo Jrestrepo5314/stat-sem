@@ -30,6 +30,8 @@ interface Props {
   variables: Variable[]
   sintaxis: string
   posiciones: Posiciones
+  /** Método con que se abre el lienzo (un ejemplo resuelto de PLS-SEM lo trae); por defecto, máxima verosimilitud. */
+  estimadorInicial?: string
   estimaciones: BloqueGrafo | null
   onCambio: (sintaxis: string, posiciones: Posiciones) => void
   onEjecutar: (parametros: Record<string, unknown>) => Promise<void>
@@ -40,7 +42,7 @@ interface Props {
  * Lienzo del modelo SEM. El modelo (ModeloSEM) es la única fuente de verdad: el lienzo y la
  * sintaxis se derivan de él, y cualquiera de los dos lo modifica.
  */
-export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posiciones, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
+export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posiciones, estimadorInicial, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
   const [modelo, setModelo] = useState<ModeloSEM>(() => analizar(sintaxis).modelo)
   const [pos, setPos] = useState<Posiciones>(() => disponer(analizar(sintaxis).modelo, posiciones))
   const [texto, setTexto] = useState(sintaxis)
@@ -55,7 +57,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
     api.diagnostico(datasetId).then((d) => { if (vivo) setDiagnostico(d) }).catch(() => { /* la revisión sigue sin él */ })
     return () => { vivo = false }
   }, [datasetId])
-  const [estimador, setEstimador] = useState('ML')
+  const [estimador, setEstimador] = useState(estimadorInicial || 'ML')
   // PLS-SEM necesita el remuestreo para dar pruebas; en los demás métodos es un añadido para los efectos indirectos
   const [replicasPLS, setReplicasPLS] = useState(1000)
   const [replicasCB, setReplicasCB] = useState(0)

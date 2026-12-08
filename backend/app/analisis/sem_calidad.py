@@ -13,6 +13,7 @@ import pandas as pd
 from scipy import stats
 
 from ..formato import p_valor, tabla, texto
+from .graficos import NOTA_PENDIENTES, figura, svg_pendientes
 
 
 def _f(x) -> float:
@@ -140,7 +141,8 @@ def bloques_medicion(modelo, est: pd.DataFrame, latentes: set[str], df: pd.DataF
     return bloques
 
 
-def bloques_estructura(modelo, est: pd.DataFrame, boot: list[dict] | None = None, desv: dict[str, float] | None = None) -> list:
+def bloques_estructura(modelo, est: pd.DataFrame, boot: list[dict] | None = None, desv: dict[str, float] | None = None,
+                       datos: pd.DataFrame | None = None) -> list:
     """R cuadrado de las variables explicadas y efectos indirectos y totales (producto de coeficientes, error típico por el método delta)."""
     reg = est[est["clase"] == "~"]
     if reg.empty:
@@ -159,7 +161,7 @@ def bloques_estructura(modelo, est: pd.DataFrame, boot: list[dict] | None = None
                              notas=["Proporción de la varianza que explican sus predictores. Orientación habitual: 0.19 débil, 0.33 moderado, 0.67 sustancial."]))
     # coef[(predictor, explicada)] = (coeficiente, error típico, estandarizado, p)
     coef = {(f["rval"], f["lval"]): (_f(f["Estimate"]), _f(f.get("Std. Err")), _f(f.get("Est. Std")), _f(f.get("p-value"))) for _, f in reg.iterrows()}
-    bloques += _moderacion(coef, boot, desv or {})
+    bloques += _moderacion(coef, boot, desv or {}, datos)
     cadenas = _cadenas(list(coef))
     indirectos = []
     for cad in cadenas[:MAX_CADENAS]:
@@ -230,9 +232,21 @@ def _cadenas(pares: list[tuple[str, str]]) -> list[tuple[str, ...]]:
     return sorted(salida, key=lambda c: (len(c), c))
 
 
-def _moderacion(coef: dict, boot: list[dict] | None, desv: dict[str, float]) -> list:
+def rectas_observadas(datos: pd.DataFrame, coef: dict, x: str, m: str, dep: str) -> tuple[list[tuple[float, float]], float, float]:
+    """Rectas de pendientes simples en las unidades de los datos: valor esperado de dep cuando x va de su media menos
+    una desviación típica a su media más una, con m bajo, en la media y alto, y los demás predictores en su media.
+    Devuelve las rectas y los dos extremos del eje horizontal."""
+    mx, sx, sm = float(datos[x].mean()), float(datos[x].std(ddof=1)), float(datos[m].std(ddof=1))
+    b1, b2, b3 = coef[(x, dep)][0], coef[(m, dep)][0], coef[(f"{x}:{m}", dep)][0]
+    # el producto de las variables centradas no tiene media cero: se descuenta para que la recta pase por la media de dep
+    base = (float(datos[dep].mean()) if dep in datos.columns else 0.0) - b3 * float(((datos[x] - mx) * (datos[m] - datos[m].mean())).mean())
+    rectas = [tuple(base + (b1 + b3 * nivel * sm) * dx + b2 * nivel * sm for dx in (-sx, sx)) for nivel in (-1.0, 0.0, 1.0)]
+    return rectas, mx - sx, mx + sx
+
+
+def _moderacion(coef: dict, boot: list[dict] | None, desv: dict[str, float], datos: pd.DataFrame | None = None) -> list:
     """Pendientes simples de cada interacción x:m → y entre variables medidas."""
-    filas, lecturas = [], []
+    filas, lecturas, figuras = [], [], []
     for (pred, dep), (b3, _, _, p3) in coef.items():
         if ":" not in pred:
             continue
@@ -240,6 +254,14 @@ def _moderacion(coef: dict, boot: list[dict] | None, desv: dict[str, float]) -> 
         if (x, dep) not in coef or m not in desv:
             continue
         b1 = coef[(x, dep)][0]
+        if datos is not None and (m, dep) in coef and x in datos.columns and m in datos.columns:
+            rectas, x0, x1 = rectas_observadas(datos, coef, x, m, dep)
+            medida = dep in datos.columns
+            figuras.append(figura(f"Pendientes simples · {x} → {dep} según {m}",
+                                  svg_pendientes(x, dep, m, rectas, x0, x1, f"{x} (de su media menos una desviación típica a su media más una)",
+                                                 f"{dep} esperado" + ("" if medida else " (respecto a su media)")),
+                                  [NOTA_PENDIENTES, "Va en las unidades de los datos, con los demás predictores en su media."
+                                   + ("" if medida else f" {dep} es un constructo: su media se toma como cero.")]))
         for etiqueta, nivel in (("bajo (una desviación típica por debajo de la media)", -1.0), ("en la media", 0.0),
                                 ("alto (una desviación típica por encima de la media)", 1.0)):
             fila = [f"{x} → {dep}", f"{m} {etiqueta}", b1 + b3 * nivel * desv[m]]
@@ -258,4 +280,4 @@ def _moderacion(coef: dict, boot: list[dict] | None, desv: dict[str, float]) -> 
     cab = ["Efecto", "Nivel del moderador", "Coeficiente"] + (["Error típ. (remuestreo)", "IC 95 % (remuestreo)"] if boot else [])
     return [tabla("Moderación (pendientes simples)", cab, filas,
                   notas=["Cada fila es el efecto del predictor para un nivel del moderador (coeficientes sin estandarizar). "
-                         "La interacción es el producto de las dos variables centradas en su media."] + lecturas)]
+                         "La interacción es el producto de las dos variables centradas en su media."] + lecturas)] + figuras

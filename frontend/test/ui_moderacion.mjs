@@ -103,6 +103,13 @@ else {
   const [bajo, media, alto] = mod.filas.map((f) => Number(f[2]))
   if (!(bajo > media && media > alto) || Math.abs(media - 0.328) > 0.002) fallo('pendientes simples: ' + JSON.stringify(mod.filas))
 }
+const figs = await page.evaluate(() => [...[...document.querySelectorAll('.salida')].pop().querySelectorAll('.bloque')]
+  .filter((b) => b.querySelector('img.figura-salida')).map((b) => ({ titulo: b.querySelector('h4').textContent, ancho: b.querySelector('img.figura-salida').naturalWidth })))
+const pend = figs.find((f) => f.titulo === 'Pendientes simples · compromiso → desempeno según clima')
+if (!pend || !pend.ancho) fallo('falta el gráfico de pendientes simples (o no carga): ' + JSON.stringify(figs))
+await page.evaluate(() => [...document.querySelectorAll('.salida')].pop().querySelector('img.figura-salida').scrollIntoView({ block: 'center' }))
+await espera(300)
+await foto('mod2b_pendientes_simples')
 const rutas = t['Modelo estructural (coeficientes de ruta)']
 if (!rutas.filas.some((f) => f[0] === 'compromiso × clima → desempeno')) fallo('la ruta de la interacción no aparece: ' + JSON.stringify(rutas.filas.map((f) => f[0])))
 

@@ -1,4 +1,4 @@
-"""Segunda tanda de ejemplos resueltos (12 a 39). Las cifras de cada interpretación se leen de la salida de la app."""
+"""Segunda tanda de ejemplos resueltos (12 a 40). Las cifras de cada interpretación se leen de la salida de la app."""
 from __future__ import annotations
 
 import resueltos_datos as D1
@@ -662,6 +662,47 @@ def _apa_cfa(r):
             f"CFI = {a(aj['CFI'], 3)}, TLI = {a(aj['TLI'], 3)}; todas las cargas fueron significativas y la confiabilidad compuesta superó .70 en los tres factores.")
 
 
+# ----------------------------------------------------------------------------- 40 PLS-SEM con moderación
+MODERACION = ("capacitacion =~ cap1 + cap2 + cap3\nautonomia =~ aut1 + aut2 + aut3\ndesempeno =~ des1 + des2 + des3\n"
+              "desempeno ~ capacitacion + autonomia + capacitacion:autonomia")
+
+
+def _i_mod(r):
+    s = r["principal"]
+    car = T(s, "Modelo de medición").filas
+    cal = T(s, "Confiabilidad y validez convergente").filas
+    ht = T(s, "Validez discriminante (HTMT)").filas
+    es = {f[0]: f for f in T(s, "Modelo estructural").filas}
+    cap, aut, inter = es["capacitacion → desempeno"], es["autonomia → desempeno"], es["capacitacion × autonomia → desempeno"]
+    bajo, media, alto = T(s, "Moderación").filas
+    r2 = T(s, "R cuadrado").filas[0]
+    return [
+        "Por qué PLS-SEM: la interacción entre dos constructos (capacitación × autonomía) no se puede estimar con el método de covarianzas de la app; con PLS-SEM se estima en dos etapas. "
+        "PLS-SEM no da índices de ajuste global (CFI, RMSEA): la significación de cada coeficiente sale del remuestreo (bootstrapping).",
+        f"Medición: las nueve cargas van de {n(min(f[3] for f in car), 3)} a {n(max(f[3] for f in car), 3)} (se pide 0.708 o más). La confiabilidad compuesta va de {n(min(f[4] for f in cal), 3)} a {n(max(f[4] for f in cal), 3)} "
+        f"y la AVE de {n(min(f[5] for f in cal), 3)} a {n(max(f[5] for f in cal), 3)}: confiabilidad y validez convergente adecuadas. El HTMT más alto es {n(max(f[1] for f in ht), 3)}, lejos de 0.85: los tres constructos se distinguen.",
+        f"Efectos principales: con la autonomía en su media, la capacitación mejora el desempeño (β = {n(cap[1], 3)}, IC 95 % {cap[5]}); la autonomía también (β = {n(aut[1], 3)}, IC 95 % {aut[5]}).",
+        f"Moderación: la interacción es positiva y su intervalo no incluye el cero (β = {n(inter[1], 3)}, t = {n(inter[3])}, Sig. = {inter[4]}, IC 95 % {inter[5]}). "
+        f"Es decir, por cada desviación típica que sube la autonomía, el efecto de la capacitación sube {n(inter[1], 3)}. El f² de la interacción es {n(inter[6], 3)}; para una interacción, 0.025 ya se considera grande.",
+        f"Pendientes simples: el efecto de la capacitación es {n(bajo[2], 3)} cuando la autonomía es baja, {n(media[2], 3)} en la media y {n(alto[2], 3)} cuando es alta. "
+        "En el gráfico son las tres rectas: todas suben, pero la de autonomía alta sube más empinada. Si fueran paralelas, no habría moderación.",
+        f"El modelo explica el {n(100 * r2[1], 1)} % de la varianza del desempeño (R cuadrado = {n(r2[1], 3)}). "
+        "Para la empresa: capacitar rinde más donde el empleado tiene margen para aplicar lo aprendido; capacitar sin dar autonomía desperdicia parte del esfuerzo.",
+    ]
+
+
+def _apa_mod(r):
+    s = r["principal"]
+    es = {f[0]: f for f in T(s, "Modelo estructural").filas}
+    cap, inter = es["capacitacion → desempeno"], es["capacitacion × autonomia → desempeno"]
+    bajo, _, alto = T(s, "Moderación").filas
+    r2 = T(s, "R cuadrado").filas[0]
+    return (f"Se estimó un modelo PLS-SEM con la interacción en dos etapas y 1,000 remuestreos. La capacitación predijo el desempeño (β = {a(cap[1])}, IC 95 % {cap[5]}) "
+            f"y la autonomía moderó esa relación (β = {a(inter[1])}, t = {n(inter[3])}, {p(inter[4])}, IC 95 % {inter[5]}, f² = {a(inter[6], 3)}). "
+            f"El efecto de la capacitación fue mayor con autonomía alta (β = {a(alto[2])}, IC 95 % {alto[6]}) que con autonomía baja (β = {a(bajo[2])}, IC 95 % {bajo[6]}). "
+            f"El modelo explicó el {n(100 * r2[1], 1)} % de la varianza del desempeño.")
+
+
 ABRIR = "Archivo → Ejemplos resueltos → «{t}» → Abrir la base y el análisis (el cuadro se abre con las variables ya puestas)."
 
 EJEMPLOS2 = [
@@ -913,4 +954,23 @@ EJEMPLOS2 = [
          omitir=["Varianzas y covarianzas"],
          interpretar=_i_cfa, apa=_apa_cfa,
          practica=["Estime un modelo de un solo factor con las nueve preguntas. ¿Cuánto empeora el ajuste?", "Calcule el alfa de Cronbach de cada dimensión y compárelo con la confiabilidad compuesta."]),
+    dict(carpeta="40_pls_sem_moderacion_pendientes_simples", archivo="capacitacion_autonomia.sav", datos=D.sem_moderacion, procedimiento="sem", tema="SEM", modelo=MODERACION,
+         parametros=dict(estimador="PLS"),
+         titulo="PLS-SEM con moderación: ¿la capacitación rinde más cuando hay autonomía?",
+         corta="320 empleados: la capacitación mejora el desempeño y la autonomía cambia ese efecto. PLS-SEM con remuestreo, HTMT, interacción y gráfico de pendientes simples.",
+         caso=["Una cadena de tiendas invierte en capacitar a sus empleados y quiere saber si esa inversión mejora el desempeño. La gerencia sospecha algo más: "
+               "que la capacitación solo rinde de verdad cuando el empleado tiene autonomía para aplicar lo aprendido. Eso es una moderación: el efecto de una causa cambia según el nivel de otra variable.",
+               "Se encuestó a 320 empleados con nueve preguntas (1 a 7): tres de capacitación (cap1-cap3), tres de autonomía (aut1-aut3) y tres de desempeño (des1-des3)."],
+         pasos=["Archivo → Ejemplos resueltos → «PLS-SEM con moderación» → Abrir la base y el modelo. El modelo queda dibujado en el lienzo y el estimador en PLS-SEM.",
+                "Si prefiere construirlo usted: SEM → Construir un modelo. En el asistente, cree los tres conceptos, las dos relaciones hacia el desempeño y marque la moderación «capacitacion × autonomia»; "
+                "o en «Modo avanzado» escriba la sintaxis de abajo. La interacción se escribe con dos puntos: capacitacion:autonomia.",
+                "Estimador: Mínimos cuadrados parciales (PLS-SEM). Remuestreos: 1,000. Pulse «Estimar el modelo completo».",
+                "Cierre la ventana del modelo y baje en los resultados hasta «Moderación (pendientes simples)»: debajo de la tabla está el gráfico."],
+         sintaxis=MODERACION,
+         corridas=[("principal", "sem", dict(sintaxis=MODERACION, estimador="PLS", replicas=1000))],
+         omitir=["Cargas cruzadas", "Validez discriminante (criterio de Fornell-Larcker)"],
+         interpretar=_i_mod, apa=_apa_mod,
+         practica=["Quite la interacción (deje desempeno ~ capacitacion + autonomia) y estime de nuevo. ¿Cuánto baja el R cuadrado?",
+                   "Cambie el estimador a máxima verosimilitud con la interacción puesta. ¿Qué le dice la app y por qué?",
+                   "Suba los remuestreos a 5,000. ¿Cambian los coeficientes? ¿Y los intervalos?"]),
 ]

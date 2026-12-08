@@ -57,7 +57,10 @@ def salida_html(s, omitir):
             partes.append(tabla_html(b, omitir))
         elif b.tipo == "texto" and not b.texto.startswith("Referencias:"):
             partes.append(f"<p class='{'aviso' if b.nivel == 'aviso' else 'texto-app'}'>{E(b.texto)}</p>")
-        elif b.tipo in ("figura", "grafo"):
+        elif b.tipo == "figura":         # la figura de la app va dibujada (es un SVG)
+            notas = "".join(f"<p class='nota'>{E(n)}</p>" for n in b.notas)
+            partes.append(f"<div class='bloque'><h5>{E(b.titulo)}</h5><div class='dibujo'>{b.svg}</div>{notas}</div>")
+        elif b.tipo == "grafo":
             partes.append(f"<p class='figura'>En la app aparece aquí: {E(b.titulo)}</p>")
     return "".join(partes)
 
@@ -165,7 +168,7 @@ h1{font-size:30px;margin:8px 0}h2{font-size:21px;margin:0}h3{font-size:16px;marg
 .enlaces{margin:2px 0;font-size:14px}a{color:var(--acento)}
 .tabla{overflow-x:auto}table{border-collapse:collapse;font-size:13px;margin:4px 0;width:100%}th,td{border:1px solid var(--linea);padding:4px 7px;text-align:left;vertical-align:top}th{background:var(--chip)}
 .nota{font-size:12.5px;color:var(--suave);margin:2px 0;font-style:italic}.aviso{color:var(--aviso);background:var(--aviso-fondo);padding:6px 10px;border-radius:6px;font-size:14px}
-.texto-app{font-size:14px;color:var(--suave)}.figura{font-size:13px;font-style:italic;color:var(--suave)}
+.texto-app{font-size:14px;color:var(--suave)}.figura{font-size:13px;font-style:italic;color:var(--suave)}.dibujo svg{max-width:100%;height:auto}
 details{margin:8px 0}summary{cursor:pointer;color:var(--acento);font-weight:600}
 pre{background:var(--fondo);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:13px;white-space:pre-wrap;margin:4px 0}code{font-size:13px}
 .apa{background:var(--apa);border-radius:8px;padding:10px 14px;position:relative}.apa p{margin:0 64px 0 0}

@@ -24,7 +24,7 @@ from docx import Document  # noqa: E402
 from docx.enum.table import WD_TABLE_ALIGNMENT  # noqa: E402
 from docx.oxml import OxmlElement  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
-from docx.shared import Pt, RGBColor  # noqa: E402
+from docx.shared import Cm, Pt, RGBColor  # noqa: E402
 
 import resueltos_datos as D  # noqa: E402
 from app import transformar as TR  # noqa: E402
@@ -568,9 +568,45 @@ def _salida(doc, s, omitir):
             q = doc.add_paragraph(b.texto)
             if b.nivel == "aviso":
                 q.runs[0].font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
-        elif b.tipo in ("figura", "grafo"):
+        elif b.tipo == "figura":
+            _figura(doc, b)
+        elif b.tipo == "grafo":
             q = doc.add_paragraph(f"[En la app aparece aquí: {b.titulo}]")
             q.runs[0].italic = True
+
+
+NAVEGADORES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
+
+
+def _png(svg: str) -> bytes:
+    """SVG → PNG con Chrome o Edge sin ventana; si no hay navegador, con PyMuPDF (pierde los trazos punteados)."""
+    import re
+    import subprocess
+    ancho, alto = (int(x) for x in re.search(r'viewBox="0 0 (\d+) (\d+)"', svg).groups())
+    nav = next((x for x in NAVEGADORES if Path(x).exists()), None)
+    if nav:
+        with tempfile.TemporaryDirectory() as tmp:
+            pagina, salida = Path(tmp) / "f.html", Path(tmp) / "f.png"
+            pagina.write_text(f"<!doctype html><meta charset='utf-8'><body style='margin:0'>{svg}</body>", encoding="utf-8")
+            subprocess.run([nav, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=3", f"--window-size={ancho},{alto}",
+                            f"--user-data-dir={Path(tmp) / 'perfil'}", f"--screenshot={salida}", pagina.as_uri()], capture_output=True, timeout=120)
+            if salida.exists():
+                return salida.read_bytes()
+    import fitz
+    with fitz.open(stream=svg.encode("utf-8"), filetype="svg") as d:
+        return d[0].get_pixmap(dpi=200).tobytes("png")
+
+
+def _figura(doc, b):
+    """La figura de la app (un SVG) pasa al Word como imagen, dibujada por el navegador para que quede igual que en pantalla."""
+    import io
+
+    doc.add_paragraph(b.titulo, style="Heading 4")
+    doc.add_picture(io.BytesIO(_png(b.svg)), width=Cm(14))
+    for nota in b.notas:
+        q = doc.add_paragraph(nota)
+        q.runs[0].italic = True
+        q.runs[0].font.size = Pt(8.5)
 
 
 def documento(ej, ds, resultados, ruta):
