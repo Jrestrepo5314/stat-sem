@@ -129,10 +129,42 @@ def _remuestrear(sintaxis: str, base: pd.DataFrame, productos: dict, obj: str, r
     return salida
 
 
-def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int | None = None) -> Salida:
+def _hay_error(salida: Salida) -> bool:
+    return any(b.tipo == "texto" and b.nivel == "error" for b in salida.bloques)
+
+
+def _con_grupos(salida: Salida, grupo: str, armar) -> Salida:
+    """Antepone a la salida la comparación entre grupos; `armar` devuelve (grupos, bloques)."""
+    from . import multigrupo as mg
+    if _hay_error(salida):
+        return salida
+    try:
+        grupos, bloques = armar(mg)
+    except mg.ErrorGrupos as e:
+        salida.bloques.insert(0, texto(f"No se hizo la comparación entre grupos. {e}", "aviso"))
+        return salida
+    except Exception as e:  # noqa: BLE001 - la comparación no debe tumbar la salida principal
+        salida.bloques.insert(0, texto(f"No se pudo hacer la comparación entre grupos: {e}", "aviso"))
+        return salida
+    salida.bloques[:0] = mg.encabezado(grupo, grupos) + bloques + [texto(mg.CIERRE)]
+    return salida
+
+
+def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int | None = None,
+                grupo: str = "") -> Salida:
+    grupo = (grupo or "").strip()
     if estimador == "PLS":                      # mínimos cuadrados parciales: otro método, misma sintaxis y mismo diagrama
-        from .pls import ajustar_pls
-        return ajustar_pls(ds, sintaxis, replicas=1000 if replicas is None else replicas, estandarizado=estandarizado)
+        from . import pls
+        replicas = 1000 if replicas is None else replicas
+        salida = pls.ajustar_pls(ds, sintaxis, replicas=replicas, estandarizado=estandarizado)
+        if not grupo:
+            return salida
+
+        def armar_pls(mg):
+            esp = pls.leer_sintaxis(sintaxis.strip())
+            grupos = mg.separar(ds, grupo, esp.indicadores_base)
+            return grupos, mg.bloques_pls(grupos, esp, max(0, min(int(replicas or 0), pls.MAX_REPLICAS)))
+        return _con_grupos(salida, grupo, armar_pls)
     sintaxis = sintaxis.strip()
     if not sintaxis:
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto("La sintaxis del modelo está vacía.", "error")])
@@ -222,7 +254,17 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
             bloques.append(texto(f"No se pudo calcular {que}: {e}", "aviso"))
 
     bloques.append(_grafo(modelo, est, latentes, estandarizado))
-    return Salida(titulo="Modelo de ecuaciones estructurales", procedimiento="sem", bloques=bloques)
+    salida = Salida(titulo="Modelo de ecuaciones estructurales", procedimiento="sem", bloques=bloques)
+    if not grupo:
+        return salida
+
+    def armar_cb(mg):
+        grupos = mg.separar(ds, grupo, observadas)
+        cargas = est[est["clase"] == "=~"]
+        medicion = {lat: [i for i in cargas.loc[cargas["rval"] == lat, "lval"] if i not in latentes] for lat in dict.fromkeys(cargas["rval"])}
+        return grupos, (mg.bloques_invarianza_cb(grupos, medicion)
+                        + mg.bloques_rutas_cb(grupos, sintaxis, obj, lambda d: _con_productos(d, productos)))
+    return _con_grupos(salida, grupo, armar_cb)
 
 
 def _float(x):

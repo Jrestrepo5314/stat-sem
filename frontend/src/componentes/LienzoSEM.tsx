@@ -55,6 +55,8 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
   const [replicasPLS, setReplicasPLS] = useState(1000)
   const [replicasCB, setReplicasCB] = useState(0)
   const esPLS = estimador === 'PLS'
+  // comparar grupos: una variable de pocas categorías (sexo, área…) que no esté en el modelo
+  const [grupo, setGrupo] = useState('')
   const replicas = esPLS ? replicasPLS : replicasCB
   const setReplicas = esPLS ? setReplicasPLS : setReplicasCB
   const [estandarizado, setEstandarizado] = useState(true)
@@ -170,9 +172,12 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
   const limpiar = () => { if (modelo.latentes.length + modelo.observadas.length === 0 || confirm('¿Vaciar el modelo?')) cambiarModelo(modeloVacio(), {}) }
   const reordenar = () => setPos(disponer(modelo))
 
+  const paraGrupos = variables.filter((v) => v.medida !== 'escala' && !modelo.observadas.includes(v.nombre) && !modelo.latentes.includes(v.nombre))
+  const grupoValido = paraGrupos.some((v) => v.nombre === grupo) ? grupo : ''
+
   const ejecutar = async (sintaxisAEstimar = texto) => {
     setOcupado(true); setError(null)
-    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, replicas }) }
+    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, replicas, ...(grupoValido ? { grupo: grupoValido } : {}) }) }
     catch (e) { setError((e as Error).message) }
     finally { setOcupado(false) }
   }
@@ -248,7 +253,8 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
         <div className={`lienzo-cuerpo ${modo}`}>
           {modo === 'guiado' && (
             <AsistenteSEM variables={variables} modelo={modelo} propuesta={medicionPropuesta} diagnostico={diagnostico} nCasos={nCasos}
-              estimador={estimador} onEstimador={setEstimador} replicas={replicas} onReplicas={setReplicas} onModelo={(mm) => cambiarModelo(mm, {})}
+              estimador={estimador} onEstimador={setEstimador} replicas={replicas} onReplicas={setReplicas}
+              grupo={grupoValido} onGrupo={setGrupo} paraGrupos={paraGrupos} onModelo={(mm) => cambiarModelo(mm, {})}
               onEstimar={(solo) => ejecutar(generar(solo ? soloMedicion(modelo) : modelo))}
               ocupado={ocupado} estimado={!!etiquetas} error={error} onVerResultados={onCerrar} onAvanzado={() => setModo('avanzado')} />
           )}
@@ -341,6 +347,15 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
               </select>
               {!esPLS && <span className="tenue">Con remuestreo, los efectos indirectos (mediación) salen con su intervalo de confianza. Tarda más: el modelo se estima muchas veces.</span>}
             </label>
+            {paraGrupos.length > 0 && (
+              <label>Comparar grupos (opcional)
+                <select value={grupoValido} onChange={(e) => setGrupo(e.target.value)}>
+                  <option value="">No comparar</option>
+                  {paraGrupos.map((v) => <option key={v.nombre} value={v.nombre}>{v.etiqueta ? `${v.nombre} — ${v.etiqueta}` : v.nombre}</option>)}
+                </select>
+                {grupoValido && <span className="tenue">Se comprueba primero si el cuestionario mide lo mismo en cada grupo (invarianza de medida) y después se comparan las relaciones.{esPLS && replicas === 0 ? ' Sin remuestreos no habrá pruebas.' : ''}</span>}
+              </label>
+            )}
             <label className="check"><input type="checkbox" checked={estandarizado} onChange={(e) => setEstandarizado(e.target.checked)} /> Coeficientes estandarizados en el diagrama</label>
             {etiquetas && <div className="tenue">El lienzo muestra las estimaciones del último ajuste de este modelo.</div>}
             {error && <div className="error-dialogo">{error}</div>}

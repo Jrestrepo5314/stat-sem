@@ -43,6 +43,10 @@ interface Props {
   onEstimador: (e: string) => void
   replicas: number
   onReplicas: (n: number) => void
+  /** variable que forma los grupos a comparar ('' = no comparar) y las candidatas (pocas categorías, fuera del modelo) */
+  grupo: string
+  onGrupo: (g: string) => void
+  paraGrupos: Variable[]
   onModelo: (m: ModeloSEM) => void
   onEstimar: (soloMedicion: boolean) => void
   ocupado: boolean
@@ -373,6 +377,15 @@ Respuestas: ${valores}` : ''}`}>
                 {(p.estimador === 'PLS' ? REMUESTREOS : REMUESTREOS_CB).map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
               </select>
               <span className="tenue">El programa repite la estimación con muestras sacadas de sus propios datos para saber qué tan firmes son los resultados.</span>
+            </label>
+          )}
+          {p.paraGrupos.length > 0 && (
+            <label className="guia-estimador">¿Quiere comparar grupos? (opcional)
+              <select value={p.grupo} onChange={(e) => p.onGrupo(e.target.value)}>
+                <option value="">No, estimar con todos los casos</option>
+                {p.paraGrupos.map((v) => <option key={v.nombre} value={v.nombre}>{v.etiqueta ? `${v.nombre} — ${v.etiqueta}` : v.nombre}</option>)}
+              </select>
+              {p.grupo && <span className="tenue">El programa comprobará si el cuestionario mide lo mismo en cada grupo y, si es así, si las relaciones cambian de un grupo a otro.</span>}
             </label>
           )}
           <div className="guia-orden">
