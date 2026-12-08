@@ -8,6 +8,7 @@ export interface ModeloSEM {
   cargas: [string, string][]        // [latente, indicador]
   regresiones: [string, string][]   // [dependiente, predictor]
   covarianzas: [string, string][]   // [a, b]
+  formativos?: string[]             // constructos que se forman con sus indicadores (<~); solo los estima PLS-SEM
 }
 
 export const modeloVacio = (): ModeloSEM => ({ latentes: [], observadas: [], cargas: [], regresiones: [], covarianzas: [] })
@@ -26,20 +27,21 @@ function terminos(der: string): string[] {
 export function analizar(sintaxis: string): { modelo: ModeloSEM; errores: string[] } {
   const m = modeloVacio()
   const errores: string[] = []
-  const lat = new Set<string>(), obs = new Set<string>()
+  const lat = new Set<string>(), obs = new Set<string>(), form = new Set<string>()
   const agregar = (lista: [string, string][], par: [string, string]) => {
     if (!lista.some(([a, b]) => a === par[0] && b === par[1])) lista.push(par)
   }
   const lineas = sintaxis.split(/\r?\n/)
-  // primera pasada: qué es latente (todo lo que aparece a la izquierda de =~)
+  // primera pasada: qué es latente (todo lo que aparece a la izquierda de =~ o de <~)
   for (const cruda of lineas) {
     const l = cruda.split('#')[0].trim()
     if (l.includes('=~')) lat.add(l.split('=~')[0].trim())
+    else if (l.includes('<~')) { const f = l.split('<~')[0].trim(); lat.add(f); form.add(f) }
   }
   lineas.forEach((cruda, i) => {
     const l = cruda.split('#')[0].trim()
     if (!l) return
-    const op = l.includes('=~') ? '=~' : l.includes('~~') ? '~~' : l.includes('~') ? '~' : null
+    const op = l.includes('=~') ? '=~' : l.includes('<~') ? '<~' : l.includes('~~') ? '~~' : l.includes('~') ? '~' : null
     if (!op) { errores.push(`Línea ${i + 1}: no reconozco "${l}"`); return }
     const [izq, der] = l.split(op, 2).map((s) => s.trim())
     const ders = terminos(der)
@@ -47,13 +49,14 @@ export function analizar(sintaxis: string): { modelo: ModeloSEM; errores: string
       errores.push(`Línea ${i + 1}: nombre de variable no válido en "${l}"`); return
     }
     for (const d of ders) {
-      if (op === '=~') { agregar(m.cargas, [izq, d]); if (!lat.has(d)) obs.add(d) }
+      if (op === '=~' || op === '<~') { agregar(m.cargas, [izq, d]); if (!lat.has(d)) obs.add(d) }
       else if (op === '~') { agregar(m.regresiones, [izq, d]); if (!lat.has(izq)) obs.add(izq); if (!lat.has(d)) obs.add(d) }
       else { if (izq === d) continue; agregar(m.covarianzas, [izq, d]); if (!lat.has(izq)) obs.add(izq); if (!lat.has(d)) obs.add(d) }
     }
   })
   m.latentes = [...lat]
   m.observadas = [...obs]
+  if (form.size) m.formativos = [...form]
   return { modelo: m, errores }
 }
 
@@ -62,7 +65,7 @@ export function generar(m: ModeloSEM): string {
   const lineas: string[] = []
   for (const l of m.latentes) {
     const inds = m.cargas.filter(([lat]) => lat === l).map(([, i]) => i)
-    if (inds.length) lineas.push(`${l} =~ ${inds.join(' + ')}`)
+    if (inds.length) lineas.push(`${l} ${m.formativos?.includes(l) ? '<~' : '=~'} ${inds.join(' + ')}`)
   }
   const deps = [...new Set(m.regresiones.map(([d]) => d))]
   for (const d of deps) {
@@ -77,6 +80,7 @@ export function generar(m: ModeloSEM): string {
 export function iguales(a: ModeloSEM, b: ModeloSEM): boolean {
   const clave = (m: ModeloSEM) => JSON.stringify({
     l: [...m.latentes].sort(), o: [...m.observadas].sort(),
+    f: (m.formativos ?? []).filter((x) => m.latentes.includes(x)).sort(),
     c: m.cargas.map((p) => p.join('>')).sort(),
     r: m.regresiones.map((p) => p.join('>')).sort(),
     v: m.covarianzas.map((p) => [...p].sort().join('<>')).sort(),
@@ -166,14 +170,16 @@ export function soloMedicion(m: ModeloSEM): ModeloSEM {
 export function compatibles(estimado: ModeloSEM, lienzo: ModeloSEM): boolean {
   const cov = new Set(estimado.covarianzas.map((p) => [...p].sort().join('<>')))
   const declaradas = lienzo.covarianzas.every((p) => cov.has([...p].sort().join('<>')))
-  return declaradas && iguales({ ...estimado, covarianzas: [] }, { ...lienzo, covarianzas: [] })
+  // el diagrama estimado no dice si un constructo es formativo: eso no cambia qué flechas hay
+  return declaradas && iguales({ ...estimado, covarianzas: [], formativos: [] }, { ...lienzo, covarianzas: [], formativos: [] })
 }
 
 /** Cambia el nombre de un constructo en todo el modelo. No valida: quien llama comprueba el nombre. */
 export function renombrarLatente(m: ModeloSEM, id: string, nuevo: string): ModeloSEM {
   const r = (x: string) => (x === id ? nuevo : x)
   const par = ([a, b]: [string, string]): [string, string] => [r(a), r(b)]
-  return { latentes: m.latentes.map(r), observadas: [...m.observadas], cargas: m.cargas.map(par), regresiones: m.regresiones.map(par), covarianzas: m.covarianzas.map(par) }
+  return { latentes: m.latentes.map(r), observadas: [...m.observadas], cargas: m.cargas.map(par), regresiones: m.regresiones.map(par), covarianzas: m.covarianzas.map(par),
+    ...(m.formativos ? { formativos: m.formativos.map(r) } : {}) }
 }
 
 /** Quita del modelo las observadas que ya no participan en ninguna relación. */

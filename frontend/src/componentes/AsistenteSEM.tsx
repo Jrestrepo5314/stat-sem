@@ -7,8 +7,17 @@ const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
 const MEDIDA: Record<string, string> = { escala: 'escala (cantidad)', ordinal: 'ordinal (grados, como 1 a 5)', nominal: 'nominal (categorías)' }
 const SIGNO: Record<Nivel, string> = { ok: '✓', aviso: '!', error: '✕' }
 
+/** Cuántas veces se remuestrea en PLS-SEM para obtener errores típicos e intervalos. */
+export const REMUESTREOS: { valor: number; nombre: string }[] = [
+  { valor: 500, nombre: '500 (rápido, para explorar)' },
+  { valor: 1000, nombre: '1,000 (lo habitual)' },
+  { valor: 5000, nombre: '5,000 (para el informe final)' },
+  { valor: 0, nombre: 'Sin remuestreo (sin pruebas de significación)' },
+]
+
 export const ESTIMADORES: { clave: string; nombre: string; cuando: string }[] = [
   { clave: 'ML', nombre: 'Máxima verosimilitud (ML)', cuando: 'La opción habitual. Sirve cuando las respuestas tienen cinco o más opciones y la muestra es de 200 casos o más.' },
+  { clave: 'PLS', nombre: 'Mínimos cuadrados parciales (PLS-SEM)', cuando: 'Para predecir y explorar, con muestras pequeñas, respuestas que no siguen la curva normal o constructos formativos. No da índices de ajuste global: la significación sale del remuestreo.' },
   { clave: 'DWLS', nombre: 'Mínimos cuadrados ponderados diagonalmente (DWLS)', cuando: 'Para preguntas con pocas opciones de respuesta (de 2 a 4), donde ML se queda corta.' },
   { clave: 'FIML', nombre: 'ML con información completa (FIML)', cuando: 'Cuando hay respuestas en blanco y no quiere perder esos casos.' },
   { clave: 'GLS', nombre: 'Mínimos cuadrados generalizados (GLS)', cuando: 'Alternativa a ML; rara vez cambia las conclusiones.' },
@@ -24,6 +33,8 @@ interface Props {
   nCasos: number
   estimador: string
   onEstimador: (e: string) => void
+  replicas: number
+  onReplicas: (n: number) => void
   onModelo: (m: ModeloSEM) => void
   onEstimar: (soloMedicion: boolean) => void
   ocupado: boolean
@@ -317,6 +328,14 @@ Respuestas: ${valores}` : ''}`}>
             </select>
             <span className="tenue">{ESTIMADORES.find((e) => e.clave === p.estimador)?.cuando}</span>
           </label>
+          {p.estimador === 'PLS' && (
+            <label className="guia-estimador">¿Cuántos remuestreos (bootstrapping)?
+              <select value={p.replicas} onChange={(e) => p.onReplicas(Number(e.target.value))}>
+                {REMUESTREOS.map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
+              </select>
+              <span className="tenue">El programa repite la estimación con muestras sacadas de sus propios datos para saber qué tan firmes son los resultados.</span>
+            </label>
+          )}
           <div className="guia-orden">
             <b>El orden recomendado</b>
             <ol>

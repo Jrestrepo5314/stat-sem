@@ -1,0 +1,654 @@
+"""PLS-SEM: modelos de rutas por mínimos cuadrados parciales, con remuestreo (bootstrapping).
+
+Implementación propia sobre la matriz de correlaciones de los indicadores (numpy, sin dependencias nuevas),
+cotejada contra el paquete `seminr` de R (ver tests/test_pls.py y scripts/validar_pls_seminr.R).
+
+- Medición reflectiva (`A =~ a1 + a2`): modo A. Medición formativa (`A <~ a1 + a2`): modo B.
+- Una variable observada que entra en una regresión se trata como constructo de un solo indicador.
+- Esquema interno de ponderación por rutas (el habitual); sin regresiones se usa el factorial entre todos
+  los constructos, que sirve para revisar solo la medición.
+- El signo de un constructo PLS es arbitrario: se orienta para que la suma de sus cargas sea positiva.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..almacen import Dataset
+from ..formato import p_valor, r, tabla, texto
+from ..modelos import BloqueGrafo, Salida
+
+TITULO = "Modelo de rutas PLS-SEM"
+MAX_REPLICAS = 5000
+MAX_CADENAS = 60          # efectos indirectos específicos que se listan como máximo
+
+
+class ErrorModelo(ValueError):
+    """Un problema del modelo que se le explica al usuario tal cual."""
+
+
+# ---------------------------------------------------------------- sintaxis
+
+@dataclass
+class Especificacion:
+    constructos: list[str]                      # en el orden en que se estiman
+    bloques: dict[str, list[str]]               # constructo -> indicadores
+    modo: dict[str, str]                        # "A" reflectivo, "B" formativo, "U" un solo indicador
+    rutas: dict[str, list[str]]                 # explicado -> predictores
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def indicadores(self) -> list[str]:
+        return [i for c in self.constructos for i in self.bloques[c]]
+
+
+def _terminos(texto_der: str) -> list[str]:
+    salida = []
+    for t in texto_der.split("+"):
+        t = t.strip()
+        if "*" in t:                            # etiqueta o valor fijado: no aplican en PLS
+            t = t.split("*", 1)[1].strip()
+        if t and t not in salida:
+            salida.append(t)
+    return salida
+
+
+def leer_sintaxis(sintaxis: str) -> Especificacion:
+    bloques: dict[str, list[str]] = {}
+    modo: dict[str, str] = {}
+    rutas: dict[str, list[str]] = {}
+    avisos: list[str] = []
+    for linea in sintaxis.splitlines():
+        linea = linea.split("#")[0].strip()
+        if not linea:
+            continue
+        op = next((o for o in ("=~", "<~", "~~", "~") if o in linea), None)
+        if op is None:
+            raise ErrorModelo(f"No se entiende la línea «{linea}»: falta =~, <~ o ~.")
+        izq, der = (x.strip() for x in linea.split(op, 1))
+        terminos = _terminos(der)
+        if not izq or not terminos:
+            raise ErrorModelo(f"La línea «{linea}» está incompleta.")
+        if op in ("=~", "<~"):
+            if izq in bloques and modo[izq] != ("A" if op == "=~" else "B"):
+                raise ErrorModelo(f"El constructo {izq} aparece como reflectivo (=~) y como formativo (<~): elija uno.")
+            bloques.setdefault(izq, [])
+            bloques[izq] += [t for t in terminos if t not in bloques[izq]]
+            modo[izq] = "A" if op == "=~" else "B"
+        elif op == "~":
+            rutas.setdefault(izq, [])
+            rutas[izq] += [t for t in terminos if t not in rutas[izq]]
+        elif "Las covarianzas (~~) no se usan en PLS-SEM y se omitieron." not in avisos:
+            avisos.append("Las covarianzas (~~) no se usan en PLS-SEM y se omitieron.")
+    if not bloques and not rutas:
+        raise ErrorModelo("El modelo no tiene constructos ni rutas.")
+    # una observada que entra en una regresión es un constructo de un solo indicador
+    for nombre in [n for dep, preds in rutas.items() for n in (dep, *preds)]:
+        if nombre not in bloques:
+            bloques[nombre] = [nombre]
+            modo[nombre] = "U"
+    for c, inds in bloques.items():
+        if modo[c] != "U" and len(inds) == 1:
+            modo[c] = "U"
+        if c in inds and modo[c] != "U":
+            raise ErrorModelo(f"El constructo {c} no puede ser indicador de sí mismo.")
+    usados: dict[str, str] = {}
+    for c, inds in bloques.items():
+        for i in inds:
+            if i in bloques and i != c:
+                raise ErrorModelo(f"{i} es un constructo y no puede ser indicador de {c}: los modelos de orden superior aún no están disponibles en PLS.")
+            if i in usados:
+                raise ErrorModelo(f"El indicador {i} está en dos constructos ({usados[i]} y {c}); en PLS-SEM cada indicador pertenece a uno solo.")
+            usados[i] = c
+    for dep, preds in rutas.items():
+        if dep in preds:
+            raise ErrorModelo(f"{dep} no puede explicarse a sí mismo.")
+    orden = _orden_causal(list(bloques), rutas)
+    return Especificacion(orden, bloques, modo, rutas, avisos)
+
+
+def _orden_causal(nombres: list[str], rutas: dict[str, list[str]]) -> list[str]:
+    """Orden topológico; si hay un círculo (A explica a B y B a A) el modelo no es estimable por PLS."""
+    pendientes = {n: set(rutas.get(n, [])) for n in nombres}
+    orden: list[str] = []
+    while pendientes:
+        libres = [n for n in nombres if n in pendientes and not (pendientes[n] - set(orden))]
+        if not libres:
+            raise ErrorModelo("Las rutas forman un círculo (" + ", ".join(sorted(pendientes)) + "). PLS-SEM necesita un modelo sin retroalimentación.")
+        for n in libres:
+            orden.append(n)
+            del pendientes[n]
+    return orden
+
+
+# ---------------------------------------------------------------- motor numérico
+
+class Motor:
+    """Todo se calcula desde la matriz de correlaciones R de los indicadores, así el remuestreo es barato."""
+
+    def __init__(self, esp: Especificacion, tol: float = 1e-7, max_iter: int = 300):
+        self.esp = esp
+        self.tol, self.max_iter = tol, max_iter
+        self.K = len(esp.constructos)
+        self.pos = {c: k for k, c in enumerate(esp.constructos)}
+        inicio = 0
+        self.cortes: list[slice] = []
+        for c in esp.constructos:
+            self.cortes.append(slice(inicio, inicio + len(esp.bloques[c])))
+            inicio += len(esp.bloques[c])
+        self.p = inicio
+        self.pred = [[self.pos[x] for x in esp.rutas.get(c, [])] for c in esp.constructos]
+        self.suc = [[self.pos[d] for d, ps in esp.rutas.items() if c in ps] for c in esp.constructos]
+        self.modoB = [esp.modo[c] == "B" for c in esp.constructos]
+        self.sin_rutas = not esp.rutas
+        self.pares_ruta = [(self.pos[d], self.pos[x]) for d in esp.constructos for x in esp.rutas.get(d, [])]   # (explicado, predictor)
+        self.cadenas = self._cadenas()
+        self.pares_htmt = [(a, b) for a in range(self.K) for b in range(a)
+                           if esp.modo[esp.constructos[a]] != "B" and esp.modo[esp.constructos[b]] != "B"]
+        self.pares_total = sorted({(c[0], c[-1]) for c in self.cadenas} | {(x, d) for d, x in self.pares_ruta})  # (origen, destino)
+
+    def _cadenas(self) -> list[tuple[int, ...]]:
+        """Todas las cadenas origen → … → destino con al menos un mediador."""
+        salida: list[tuple[int, ...]] = []
+
+        def seguir(camino: tuple[int, ...]):
+            for s in self.suc[camino[-1]]:
+                nuevo = camino + (s,)
+                if len(nuevo) >= 3:
+                    salida.append(nuevo)
+                seguir(nuevo)
+
+        for k in range(self.K):
+            seguir((k,))
+        return salida
+
+    # --- algoritmo PLS
+    def pesos(self, R: np.ndarray) -> tuple[np.ndarray, int, bool]:
+        W = np.zeros((self.p, self.K))
+        for k, s in enumerate(self.cortes):
+            w = np.ones(s.stop - s.start)
+            W[s, k] = w / math.sqrt(w @ R[s, s] @ w)
+        convergio = False
+        for it in range(1, self.max_iter + 1):
+            C = W.T @ R @ W                               # correlaciones entre constructos
+            E = np.zeros((self.K, self.K))                # E[j, k]: lo que el constructo j aporta al «vecindario» de k
+            if self.sin_rutas:
+                E = C - np.diag(np.diag(C))
+            else:
+                for k in range(self.K):
+                    P = self.pred[k]
+                    if P:
+                        E[P, k] = np.linalg.solve(C[np.ix_(P, P)], C[P, k])
+                    for s in self.suc[k]:
+                        E[s, k] = C[s, k]
+            G = R @ W @ E                                 # covarianza de cada indicador con el vecindario de cada constructo
+            Wn = np.zeros_like(W)
+            for k, s in enumerate(self.cortes):
+                g = G[s, k]
+                if s.stop - s.start == 1:
+                    w = np.ones(1)
+                elif self.modoB[k]:
+                    w = np.linalg.solve(R[s, s], g)
+                else:
+                    w = g
+                var = w @ R[s, s] @ w
+                if not var > 0:
+                    raise ErrorModelo(f"El constructo {self.esp.constructos[k]} quedó sin varianza: revise que esté conectado con otros.")
+                Wn[s, k] = w / math.sqrt(var)
+            delta = np.abs(Wn - W).sum()
+            W = Wn
+            if delta < self.tol:
+                convergio = True
+                break
+        # orientación: la suma de las cargas de cada constructo debe ser positiva
+        cargas = R @ W
+        for k, s in enumerate(self.cortes):
+            if cargas[s, k].sum() < 0:
+                W[:, k] = -W[:, k]
+        return W, it, convergio
+
+    def resolver(self, R: np.ndarray) -> dict:
+        W, it, ok = self.pesos(R)
+        C = W.T @ R @ W
+        cruzadas = R @ W                                  # carga de cada indicador en cada constructo
+        B = np.zeros((self.K, self.K))                    # B[explicado, predictor]
+        r2 = np.full(self.K, np.nan)
+        for k in range(self.K):
+            P = self.pred[k]
+            if P:
+                b = np.linalg.solve(C[np.ix_(P, P)], C[P, k])
+                B[k, P] = b
+                r2[k] = float(b @ C[P, k])
+        total = np.linalg.inv(np.eye(self.K) - B) - np.eye(self.K)      # efectos totales: total[destino, origen]
+        return {"W": W, "C": C, "cruzadas": cruzadas, "B": B, "r2": r2, "total": total, "iteraciones": it, "convergio": ok,
+                "htmt": self.htmt(R)}
+
+    def htmt(self, R: np.ndarray) -> np.ndarray:
+        """Razón heterorrasgo-monorrasgo de las correlaciones, para cada par de constructos reflectivos."""
+        A = np.abs(R)
+        mono = []
+        for s in self.cortes:
+            k = s.stop - s.start
+            mono.append((A[s, s].sum() - k) / (k * (k - 1)) if k > 1 else 1.0)
+        salida = np.full(len(self.pares_htmt), np.nan)
+        for i, (a, b) in enumerate(self.pares_htmt):
+            den = mono[a] * mono[b]
+            if den > 0:
+                salida[i] = A[self.cortes[a], self.cortes[b]].mean() / math.sqrt(den)
+        return salida
+
+    def vector(self, res: dict) -> np.ndarray:
+        """Los estadísticos que se remuestrean, en un solo vector."""
+        propias = np.concatenate([res["cruzadas"][s, k] for k, s in enumerate(self.cortes)])
+        pesos = np.concatenate([res["W"][s, k] for k, s in enumerate(self.cortes)])
+        rutas = np.array([res["B"][d, x] for d, x in self.pares_ruta])
+        cadenas = np.array([math.prod(res["B"][c[i + 1], c[i]] for i in range(len(c) - 1)) for c in self.cadenas])
+        totales = np.array([res["total"][d, o] for o, d in self.pares_total])
+        return np.concatenate([propias, pesos, rutas, cadenas, totales, res["htmt"]])
+
+    def partes(self, v: np.ndarray) -> dict[str, np.ndarray]:
+        cortes, i = {}, 0
+        for nombre, n in (("cargas", self.p), ("pesos", self.p), ("rutas", len(self.pares_ruta)),
+                          ("cadenas", len(self.cadenas)), ("totales", len(self.pares_total)), ("htmt", len(self.pares_htmt))):
+            cortes[nombre] = v[..., i:i + n]
+            i += n
+        return cortes
+
+
+def remuestrear(motor: Motor, X: np.ndarray, replicas: int, semilla: int = 20261207) -> tuple[np.ndarray, int]:
+    """Bootstrap de casos con reposición. Devuelve la matriz réplicas × estadísticos y cuántas réplicas sirvieron."""
+    rng = np.random.default_rng(semilla)
+    n = X.shape[0]
+    filas = []
+    for _ in range(replicas):
+        Xb = X[rng.integers(0, n, n)]
+        try:
+            with np.errstate(all="ignore"):
+                Rb = np.corrcoef(Xb, rowvar=False)
+            if not np.isfinite(Rb).all():
+                continue
+            v = motor.vector(motor.resolver(Rb))
+        except (np.linalg.LinAlgError, ErrorModelo):
+            continue
+        if np.isfinite(v[: 2 * motor.p]).all():
+            filas.append(v)
+    M = np.array(filas) if filas else np.empty((0, 0))
+    return M, len(filas)
+
+
+def _inferencia(est: np.ndarray, M: np.ndarray) -> dict[str, np.ndarray]:
+    """Error típico, t, p bilateral (normal) e intervalo percentil del 95 %."""
+    with np.errstate(all="ignore"):
+        ee = np.nanstd(M, axis=0, ddof=1)
+        t = np.where(ee > 0, est / ee, np.nan)
+        p = 2 * stats.norm.sf(np.abs(t))
+        inf, sup = np.nanpercentile(M, [2.5, 97.5], axis=0)
+    return {"ee": ee, "t": t, "p": p, "inf": inf, "sup": sup}
+
+
+# ---------------------------------------------------------------- calidad de la medición
+
+def _fiabilidad(motor: Motor, R: np.ndarray, res: dict) -> dict[str, dict]:
+    salida = {}
+    for k, c in enumerate(motor.esp.constructos):
+        s = motor.cortes[k]
+        n_ind = s.stop - s.start
+        if motor.esp.modo[c] != "A" or n_ind < 2:
+            continue
+        S = R[s, s]
+        lam = res["cruzadas"][s, k]
+        w = res["W"][s, k]
+        rbar = (S.sum() - n_ind) / (n_ind * (n_ind - 1))
+        alfa = n_ind * rbar / (1 + (n_ind - 1) * rbar)
+        cr = lam.sum() ** 2 / (lam.sum() ** 2 + (1 - lam ** 2).sum())
+        ww = np.outer(w, w)
+        den = w @ (ww - np.diag(np.diag(ww))) @ w
+        rho_a = (w @ w) ** 2 * (w @ (S - np.diag(np.diag(S))) @ w) / den if den != 0 else float("nan")
+        salida[c] = {"alfa": float(alfa), "rho_a": float(rho_a), "cr": float(cr), "ave": float((lam ** 2).mean())}
+    return salida
+
+
+def _vif(S: np.ndarray) -> np.ndarray:
+    try:
+        return np.diag(np.linalg.inv(S))
+    except np.linalg.LinAlgError:
+        return np.full(S.shape[0], np.nan)
+
+
+def _lectura_fiab(f: dict, n_ind: int) -> str:
+    partes = ["confiabilidad adecuada" if f["cr"] >= 0.7 else "confiabilidad baja (CR < 0.70)",
+              "validez convergente adecuada" if f["ave"] >= 0.5 else "validez convergente débil (AVE < 0.50)"]
+    if f["cr"] > 0.95:
+        partes.append("CR por encima de 0.95: puede haber preguntas redundantes")
+    if n_ind < 3:
+        partes.append("menos de tres ítems")
+    t = "; ".join(partes)
+    return t[:1].upper() + t[1:]
+
+
+def _f2_de_la_ruta(motor: Motor, R: np.ndarray, res: dict, d: int, x: int) -> float:
+    """f² = (R² con la ruta − R² sin la ruta) / (1 − R² con la ruta), volviendo a estimar el modelo sin esa ruta
+    (Hair et al.; es lo que hace seminr). Si al quitarla queda suelto un constructo de varios indicadores, que ya no
+    se podría estimar, el R² «sin» sale de los mismos puntajes."""
+    esp = motor.esp
+    nombres = esp.constructos
+    r2 = float(res["r2"][d])
+    if not r2 < 1:
+        return float("nan")
+    otros = [q for q in motor.pred[d] if q != x]
+    if not otros:
+        return r2 / (1 - r2)
+    C = res["C"]
+    r2_sin = float(np.linalg.solve(C[np.ix_(otros, otros)], C[otros, d]) @ C[otros, d])
+    rutas = {dep: [p for p in preds if not (dep == nombres[d] and p == nombres[x])] for dep, preds in esp.rutas.items()}
+    rutas = {dep: preds for dep, preds in rutas.items() if preds}
+    conectados = set(rutas) | {p for preds in rutas.values() for p in preds}
+    sueltos = set(nombres) - conectados
+    if rutas and all(len(esp.bloques[c]) == 1 for c in sueltos):   # un suelto de un solo indicador no estorba la reestimación
+        try:
+            sin = Motor(Especificacion(nombres, esp.bloques, esp.modo, rutas), motor.tol, motor.max_iter)   # mismo orden: R sigue valiendo
+            r2_sin = float(sin.resolver(R)["r2"][d])
+        except (ErrorModelo, np.linalg.LinAlgError):
+            pass
+    return (r2 - r2_sin) / (1 - r2)
+
+
+def _f2(valor: float) -> str:
+    return "Sin efecto" if valor < 0.02 else "Pequeño" if valor < 0.15 else "Mediano" if valor < 0.35 else "Grande"
+
+
+def _ic(inf: float, sup: float) -> str | None:
+    if inf is None or sup is None or math.isnan(inf) or math.isnan(sup):
+        return None
+    return f"[{inf:.3f}; {sup:.3f}]"
+
+
+# ---------------------------------------------------------------- procedimiento
+
+def _error(mensaje: str) -> Salida:
+    return Salida(titulo=TITULO, procedimiento="sem", bloques=[texto(mensaje, "error")])
+
+
+def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado: bool = True) -> Salida:
+    sintaxis = (sintaxis or "").strip()
+    if not sintaxis:
+        return _error("La sintaxis del modelo está vacía.")
+    try:
+        esp = leer_sintaxis(sintaxis)
+    except ErrorModelo as e:
+        return _error(str(e))
+    if len(esp.constructos) < 2:
+        return _error("PLS-SEM necesita al menos dos constructos: cada uno se estima apoyándose en los que tiene conectados.")
+    if esp.rutas:
+        sueltos = [c for c in esp.constructos if not esp.rutas.get(c) and not any(c in ps for ps in esp.rutas.values())]
+        if sueltos:
+            return _error("Constructos sin ninguna flecha hacia otro o desde otro: " + ", ".join(sueltos)
+                          + ". En PLS-SEM cada constructo debe estar conectado; añada la ruta o quítelo del modelo.")
+    indicadores = esp.indicadores
+    faltan = [v for v in indicadores if v not in ds.df.columns]
+    if faltan:
+        return _error(f"Variables observadas que no están en los datos: {', '.join(faltan)}")
+    df = ds.perdidos_como_nan(indicadores).apply(pd.to_numeric, errors="coerce")
+    n_total = len(df)
+    df = df.dropna()
+    n = len(df)
+    if n < 10:
+        return _error(f"Quedan {n} casos completos: son muy pocos para estimar el modelo.")
+    constantes = [c for c in indicadores if df[c].std(ddof=0) == 0]
+    if constantes:
+        return _error("Variables que no varían (todas las respuestas iguales): " + ", ".join(constantes) + ". Quítelas del modelo.")
+    X = df[indicadores].to_numpy(float)
+    R = np.corrcoef(X, rowvar=False)
+    motor = Motor(esp)
+    try:
+        res = motor.resolver(R)
+    except ErrorModelo as e:
+        return _error(str(e))
+    except np.linalg.LinAlgError:
+        return _error("No se pudo estimar: hay indicadores o constructos que son combinación exacta de otros (colinealidad perfecta).")
+
+    try:
+        replicas = int(replicas)
+    except (TypeError, ValueError):
+        replicas = 1000
+    replicas = max(0, min(replicas, MAX_REPLICAS))
+    inf = None
+    utiles = 0
+    if replicas:
+        M, utiles = remuestrear(motor, X, replicas)
+        if utiles >= 30:
+            rep = motor.partes(M)
+            inf = {k: _inferencia(v, rep[k]) for k, v in motor.partes(motor.vector(res)).items()}
+
+    bloques: list = []
+    resumen = (f"Estimación por mínimos cuadrados parciales (PLS-SEM) con {n} casos completos"
+               + (f" de {n_total}" if n != n_total else "") + f". El algoritmo se detuvo en {res['iteraciones']} iteraciones.")
+    if inf:
+        resumen += (f" Los errores típicos, las pruebas y los intervalos salen de {utiles} remuestreos (bootstrapping)"
+                    + (f"; {replicas - utiles} se descartaron porque no se pudieron estimar." if utiles < replicas else "."))
+    elif replicas:
+        resumen += " No se pudo hacer el remuestreo: la muestra es demasiado pequeña o inestable."
+    else:
+        resumen += " Sin remuestreo: no hay pruebas de significación. Elija un número de remuestreos para obtenerlas."
+    bloques.append(texto(resumen))
+    if not res["convergio"]:
+        bloques.append(texto("El algoritmo no terminó de estabilizarse en 300 iteraciones: lea los resultados con cautela y revise el modelo.", "aviso"))
+    for a in esp.avisos:
+        bloques.append(texto(a, "aviso"))
+    if n < 10 * max((len(motor.pred[k]) for k in range(motor.K)), default=1):
+        bloques.append(texto("La muestra es pequeña para este modelo: una guía habitual pide al menos diez casos por cada flecha que llega al constructo más explicado.", "aviso"))
+
+    bloques += _bloques_medicion(motor, R, res, inf)
+    if esp.rutas:
+        bloques += _bloques_estructura(motor, R, res, inf, n)
+    bloques.append(_grafo(motor, res, inf))
+    return Salida(titulo=TITULO, procedimiento="sem", bloques=bloques)
+
+
+def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) -> list:
+    esp = motor.esp
+    bloques = []
+    # --- cargas y pesos
+    filas, debiles, colineales = [], [], []
+    for k, c in enumerate(esp.constructos):
+        s = motor.cortes[k]
+        if esp.modo[c] == "U":
+            continue
+        vif = _vif(R[s, s])
+        for j, ind in enumerate(esp.bloques[c]):
+            i = s.start + j
+            carga, peso = res["cruzadas"][i, k], res["W"][i, k]
+            clave = "pesos" if esp.modo[c] == "B" else "cargas"       # en un formativo se prueba el peso
+            fila = [c, "Formativo" if esp.modo[c] == "B" else "Reflectivo", ind, carga, peso, vif[j]]
+            if inf:
+                x = inf[clave]
+                fila += [x["ee"][i], x["t"][i], p_valor(float(x["p"][i])), _ic(x["inf"][i], x["sup"][i])]
+            filas.append(fila)
+            if esp.modo[c] == "A" and abs(carga) < 0.708:
+                debiles.append(f"{ind} en {c} ({carga:.2f})")
+            if esp.modo[c] == "B" and vif[j] >= 5:
+                colineales.append(f"{ind} en {c} (VIF {vif[j]:.1f})")
+    if filas:
+        cab = ["Constructo", "Medición", "Indicador", "Carga", "Peso", "VIF"]
+        notas = ["Carga: correlación del indicador con su constructo; en un constructo reflectivo se espera 0.708 o más (aceptable desde 0.40 si la confiabilidad y la AVE se sostienen).",
+                 "Peso: lo que aporta el indicador al formar el constructo; es lo que se lee en un constructo formativo, junto con el VIF (menos de 5; ideal menos de 3)."]
+        if inf:
+            cab += ["Error típ.", "t", "Sig.", "IC 95 %"]
+            notas.append("Error típico, t, significación e intervalo: de la carga en los constructos reflectivos y del peso en los formativos.")
+        bloques.append(tabla("Modelo de medición (cargas y pesos)", cab, filas, notas=notas))
+    if debiles:
+        bloques.append(texto("Cargas por debajo de 0.708: " + "; ".join(debiles) + ". Si la confiabilidad compuesta o la AVE del constructo quedan cortas, "
+                             "considere retirar esas preguntas (por debajo de 0.40 se retiran siempre).", "aviso"))
+    if colineales:
+        bloques.append(texto("Indicadores formativos con VIF de 5 o más: " + "; ".join(colineales) + ". Miden casi lo mismo que otros del bloque y sus pesos no son fiables.", "aviso"))
+
+    # --- confiabilidad y validez convergente
+    fiab = _fiabilidad(motor, R, res)
+    if fiab:
+        filas = [[c, len(esp.bloques[c]), f["alfa"], f["rho_a"], f["cr"], f["ave"], _lectura_fiab(f, len(esp.bloques[c]))] for c, f in fiab.items()]
+        notas = ["Referencias habituales: alfa, rho_A y CR entre 0.70 y 0.95; AVE de 0.50 o más.",
+                 "rho_A (Dijkstra-Henseler) es la medida de confiabilidad más ajustada en PLS: suele quedar entre el alfa (que se queda corto) y la CR (que se pasa)."]
+        otros = [c for c in esp.constructos if c not in fiab]
+        if otros:
+            notas.append("No aplica a los constructos formativos ni a los de un solo indicador: " + ", ".join(otros) + ".")
+        bloques.append(tabla("Confiabilidad y validez convergente", ["Constructo", "Ítems", "Alfa de Cronbach", "rho_A", "Confiabilidad compuesta (CR)",
+                                                                      "Varianza media extraída (AVE)", "Lectura"], filas, notas=notas))
+
+    # --- validez discriminante
+    if motor.pares_htmt:
+        filas, problemas = [], []
+        for i, (a, b) in enumerate(motor.pares_htmt):
+            v = res["htmt"][i]
+            fila = [f"{esp.constructos[a]} ↔ {esp.constructos[b]}", v]
+            malo = v >= 0.90
+            if inf:
+                sup = inf["htmt"]["sup"][i]
+                fila.append(_ic(inf["htmt"]["inf"][i], sup))
+                malo = malo or (not math.isnan(sup) and sup >= 1)
+            fila.append("No se distinguen" if malo else "Se distinguen, con reserva (entre 0.85 y 0.90)" if v >= 0.85 else "Se distinguen")
+            if malo:
+                problemas.append(fila[0])
+            filas.append(fila)
+        cab = ["Par de constructos", "HTMT"] + (["IC 95 %"] if inf else []) + ["Lectura"]
+        notas = ["HTMT: cuánto se parecen dos constructos según las correlaciones entre sus preguntas. Hay validez discriminante por debajo de 0.85 "
+                 "(0.90 si los conceptos son cercanos)" + (" y cuando el intervalo no llega a 1." if inf else "."),
+                 ("Sin validez discriminante entre: " + "; ".join(problemas) + ". Revise si esos constructos miden cosas distintas."
+                  if problemas else "Todos los pares cumplen.")]
+        bloques.append(tabla("Validez discriminante (HTMT)", cab, filas, notas=notas))
+    if motor.K >= 2 and fiab:
+        cab = ["Constructo"] + esp.constructos
+        filas, problemas = [], []
+        for a, ca in enumerate(esp.constructos):
+            fila = [ca]
+            for b, cb in enumerate(esp.constructos):
+                if b > a:
+                    fila.append(None)
+                elif a == b:
+                    fila.append(math.sqrt(fiab[ca]["ave"]) if ca in fiab else None)
+                else:
+                    fila.append(float(res["C"][a, b]))
+                    raices = [math.sqrt(fiab[x]["ave"]) for x in (ca, cb) if x in fiab]
+                    if raices and abs(res["C"][a, b]) >= min(raices):
+                        problemas.append(f"{ca} y {cb}")
+            filas.append(fila)
+        bloques.append(tabla("Validez discriminante (criterio de Fornell-Larcker)", cab, filas,
+                             notas=["En la diagonal, la raíz cuadrada de la AVE; debajo, las correlaciones entre constructos. Cada valor de la diagonal debe superar "
+                                    "las correlaciones de su fila y de su columna. Hoy se prefiere el HTMT, que detecta mejor los problemas.",
+                                    ("No se cumple entre: " + "; ".join(problemas) + "." if problemas else "Se cumple para todos los pares de constructos.")]))
+    # --- cargas cruzadas
+    multi = [k for k, c in enumerate(esp.constructos) if esp.modo[c] != "U"]
+    if len(multi) >= 2:
+        filas = []
+        for k in multi:
+            for j, ind in enumerate(esp.bloques[esp.constructos[k]]):
+                filas.append([ind] + [float(res["cruzadas"][motor.cortes[k].start + j, q]) for q in range(motor.K)])
+        bloques.append(tabla("Cargas cruzadas", ["Indicador"] + esp.constructos, filas,
+                             notas=["Cada pregunta debe cargar más en su propio constructo que en los demás."]))
+    return bloques
+
+
+def _bloques_estructura(motor: Motor, R: np.ndarray, res: dict, inf: dict | None, n: int) -> list:
+    esp = motor.esp
+    nombres = esp.constructos
+    C, B = res["C"], res["B"]
+    bloques = []
+    # --- rutas
+    filas, vif_altos = [], []
+    for i, (d, x) in enumerate(motor.pares_ruta):
+        P = motor.pred[d]
+        vif = _vif(C[np.ix_(P, P)])[P.index(x)] if len(P) > 1 else 1.0
+        f2 = _f2_de_la_ruta(motor, R, res, d, x)
+        fila = [f"{nombres[x]} → {nombres[d]}", B[d, x]]
+        if inf:
+            q = inf["rutas"]
+            fila += [q["ee"][i], q["t"][i], p_valor(float(q["p"][i])), _ic(q["inf"][i], q["sup"][i])]
+        fila += [f2, _f2(f2) if not math.isnan(f2) else None, vif]
+        filas.append(fila)
+        if vif >= 5:
+            vif_altos.append(f"{nombres[x]} → {nombres[d]} (VIF {vif:.1f})")
+    cab = ["Ruta", "Coeficiente"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else []) + ["f²", "Tamaño del efecto", "VIF"]
+    notas = ["Coeficientes estandarizados: van de −1 a 1 y se comparan entre sí."
+             + (" Una ruta se sostiene cuando la significación es menor de 0.05 y el intervalo no incluye el cero." if inf else ""),
+             "f²: cuánto baja el R cuadrado si se quita esa ruta y se vuelve a estimar el modelo (0.02 pequeño, 0.15 mediano, 0.35 grande). VIF por debajo de 5 (ideal menos de 3): los predictores no se pisan entre sí."]
+    bloques.append(tabla("Modelo estructural (coeficientes de ruta)", cab, filas, notas=notas))
+    if vif_altos:
+        bloques.append(texto("Predictores con VIF de 5 o más: " + "; ".join(vif_altos) + ". Están tan relacionados entre sí que sus coeficientes no son fiables.", "aviso"))
+    # --- R cuadrado
+    filas = []
+    for k, c in enumerate(nombres):
+        if motor.pred[k]:
+            r2 = float(res["r2"][k])
+            kp = len(motor.pred[k])
+            aj = 1 - (1 - r2) * (n - 1) / (n - kp - 1) if n - kp - 1 > 0 else float("nan")
+            filas.append([c, r2, aj, "Débil" if r2 < 0.50 else "Moderado" if r2 < 0.75 else "Sustancial"])
+    bloques.append(tabla("R cuadrado de los constructos explicados", ["Constructo", "R cuadrado", "R cuadrado ajustado", "Lectura"], filas,
+                         notas=["Proporción de la varianza que explican sus predictores. Orientación habitual en PLS-SEM: 0.25 débil, 0.50 moderado, 0.75 sustancial; "
+                                "en estudios de comportamiento, valores de 0.20 ya se consideran altos."]))
+    # --- efectos indirectos
+    if motor.cadenas:
+        orden = sorted(range(len(motor.cadenas)), key=lambda i: (len(motor.cadenas[i]), motor.cadenas[i]))[:MAX_CADENAS]
+        est = motor.partes(motor.vector(res))["cadenas"]
+        filas = []
+        for i in orden:
+            cad = motor.cadenas[i]
+            fila = [" → ".join(nombres[q] for q in cad), est[i]]
+            if inf:
+                q = inf["cadenas"]
+                sig = not (q["inf"][i] <= 0 <= q["sup"][i])
+                directo = B[cad[-1], cad[0]]
+                hay_directo = cad[0] in motor.pred[cad[-1]]
+                lectura = ("Sin efecto indirecto" if not sig else "Mediación parcial" if hay_directo and _ruta_sig(motor, inf, cad[-1], cad[0])
+                           else "Mediación total (la ruta directa no es significativa)" if hay_directo
+                           else "Efecto indirecto; añada la ruta directa para saber si la mediación es total o parcial")
+                fila += [q["ee"][i], q["t"][i], p_valor(float(q["p"][i])), _ic(q["inf"][i], q["sup"][i]), directo if hay_directo else None, lectura]
+            filas.append(fila)
+        cab = ["Cadena", "Efecto indirecto"] + (["Error típ.", "t", "Sig.", "IC 95 %", "Efecto directo", "Lectura"] if inf else [])
+        notas = ["Efecto indirecto: producto de los coeficientes a lo largo de la cadena."
+                 + (" Se da por cierto cuando el intervalo del remuestreo no incluye el cero; es la prueba recomendada para la mediación." if inf else "")]
+        if len(motor.cadenas) > MAX_CADENAS:
+            notas.append(f"Se muestran las {MAX_CADENAS} cadenas más cortas de {len(motor.cadenas)}.")
+        bloques.append(tabla("Efectos indirectos específicos (mediación)", cab, filas, notas=notas))
+        est_t = motor.partes(motor.vector(res))["totales"]
+        filas = []
+        for i, (o, d) in enumerate(motor.pares_total):
+            directo = B[d, o] if o in motor.pred[d] else 0.0
+            hay_cadena = any(c[0] == o and c[-1] == d for c in motor.cadenas)
+            fila = [f"{nombres[o]} → {nombres[d]}", directo if o in motor.pred[d] else None, est_t[i] - directo if hay_cadena else None, est_t[i]]
+            if inf:
+                q = inf["totales"]
+                fila += [q["ee"][i], q["t"][i], p_valor(float(q["p"][i])), _ic(q["inf"][i], q["sup"][i])]
+            filas.append(fila)
+        bloques.append(tabla("Efectos totales", ["Relación", "Directo", "Indirecto", "Total"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else []), filas,
+                             notas=["Total = directo + suma de todos los indirectos." + (" El error típico, la prueba y el intervalo son los del efecto total." if inf else "")]))
+    return bloques
+
+
+def _ruta_sig(motor: Motor, inf: dict, d: int, x: int) -> bool:
+    i = motor.pares_ruta.index((d, x))
+    return not (inf["rutas"]["inf"][i] <= 0 <= inf["rutas"]["sup"][i])
+
+
+def _grafo(motor: Motor, res: dict, inf: dict | None) -> BloqueGrafo:
+    esp = motor.esp
+    nodos, aristas = [], []
+    for k, c in enumerate(esp.constructos):
+        if esp.bloques[c] == [c]:                          # una observada que entra directo en las rutas
+            nodos.append({"id": c, "tipo": "observada"})
+            continue
+        nodos.append({"id": c, "tipo": "latente"})
+        formativo = esp.modo[c] == "B"
+        clave = "pesos" if formativo else "cargas"
+        for j, ind in enumerate(esp.bloques[c]):
+            i = motor.cortes[k].start + j
+            nodos.append({"id": ind, "tipo": "observada"})
+            valor = res["W"][i, k] if formativo else res["cruzadas"][i, k]
+            aristas.append({"id": f"c{i}", "origen": c, "destino": ind, "tipo": "carga", "valor": r(float(valor), 3),
+                            "p": r(float(inf[clave]["p"][i]), 3) if inf else None})
+    for i, (d, x) in enumerate(motor.pares_ruta):
+        aristas.append({"id": f"r{i}", "origen": esp.constructos[x], "destino": esp.constructos[d], "tipo": "regresion",
+                        "valor": r(float(res["B"][d, x]), 3), "p": r(float(inf["rutas"]["p"][i]), 3) if inf else None})
+    return BloqueGrafo(titulo="Diagrama de rutas (PLS-SEM)", nodos=nodos, aristas=aristas)

@@ -49,10 +49,16 @@ def _variables_del_modelo(sintaxis: str) -> list[str]:
     return sorted(nombres)
 
 
-def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True) -> Salida:
+def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int = 1000) -> Salida:
+    if estimador == "PLS":                      # mínimos cuadrados parciales: otro método, misma sintaxis y mismo diagrama
+        from .pls import ajustar_pls
+        return ajustar_pls(ds, sintaxis, replicas=replicas, estandarizado=estandarizado)
     sintaxis = sintaxis.strip()
     if not sintaxis:
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto("La sintaxis del modelo está vacía.", "error")])
+    if "<~" in sintaxis:
+        return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(
+            "Los constructos formativos (<~) solo se estiman con mínimos cuadrados parciales: elija el método PLS-SEM.", "error")])
     try:
         modelo = semopy.Model(sintaxis)
     except Exception as e:  # sintaxis mal formada

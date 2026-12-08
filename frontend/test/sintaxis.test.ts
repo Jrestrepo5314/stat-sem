@@ -148,6 +148,25 @@ describe('compatibles', () => {
   })
 })
 
+describe('constructos formativos (<~), que solo estima PLS-SEM', () => {
+  const texto = 'FU <~ fu1 + fu2 + fu3\nIA =~ ia1 + ia2\nIA ~ FU'
+  it('se leen como constructo con sus indicadores y se vuelven a escribir con <~', () => {
+    const { modelo, errores } = analizar(texto)
+    expect(errores).toEqual([])
+    expect(modelo.latentes).toEqual(['FU', 'IA'])
+    expect(modelo.formativos).toEqual(['FU'])
+    expect(modelo.cargas).toContainEqual(['FU', 'fu2'])
+    expect(generar(modelo)).toBe(texto)
+  })
+  it('cambiar un constructo de reflectivo a formativo cuenta como cambio, pero el diagrama estimado sigue valiendo', () => {
+    const formativo = analizar(texto).modelo
+    const reflectivo = analizar(texto.replace('<~', '=~')).modelo
+    expect(reflectivo.formativos).toBeUndefined()
+    expect(iguales(formativo, reflectivo)).toBe(false)
+    expect(compatibles(reflectivo, formativo)).toBe(true)
+  })
+})
+
 describe('proponerMedicion con códigos de cuestionario', () => {
   it('no agrupa los códigos largos tipo FAEDPYME en un concepto sin sentido', () => {
     expect(proponerMedicion(['P00101', 'P00102', 'P003', 'P004', 'P00901']).latentes).toEqual([])
