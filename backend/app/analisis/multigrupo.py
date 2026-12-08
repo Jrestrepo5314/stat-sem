@@ -90,7 +90,9 @@ class AFCMultigrupo:
         self.logdetS = [np.linalg.slogdet(s)[1] for s in self.S]
 
     # --- disposición de los parámetros según el nivel de invarianza
-    def _indices(self, nivel: str) -> tuple[list[dict], int]:
+    def _indices(self, nivel: str, libres: frozenset = frozenset()) -> tuple[list[dict], int]:
+        """libres: parámetros que quedan sin igualar entre grupos aunque el nivel los iguale (invarianza parcial):
+        ("lam", q) es la carga q de self.libres y ("nu", j) el intercepto del ítem j."""
         orden = NIVELES.index(nivel)
         cuenta = 0
 
@@ -103,9 +105,19 @@ class AFCMultigrupo:
         comun = {"lam": tomar(len(self.libres)) if orden >= 1 else None, "nu": tomar(self.p) if orden >= 2 else None,
                  "th": tomar(self.p) if orden >= 3 else None}
         grupos = []
+        def propio(que: str, g: int, cuantos: int) -> np.ndarray:
+            """Los índices de un bloque para el grupo g: los comunes, salvo los liberados (cada grupo tiene el suyo)."""
+            if comun[que] is None:
+                return tomar(cuantos)
+            idx = comun[que].copy()
+            if g > 0:
+                for q in sorted(k for t, k in libres if t == que):
+                    idx[q] = tomar(1)[0]
+            return idx
+
         for g in range(self.G):
-            grupos.append({"lam": comun["lam"] if comun["lam"] is not None else tomar(len(self.libres)),
-                           "nu": comun["nu"] if comun["nu"] is not None else tomar(self.p),
+            grupos.append({"lam": propio("lam", g, len(self.libres)),
+                           "nu": propio("nu", g, self.p),
                            "th": comun["th"] if comun["th"] is not None else tomar(self.p),
                            "phi": tomar(len(self.tri[0])),
                            "kap": tomar(self.k) if orden >= 2 and g > 0 else None})
@@ -165,8 +177,8 @@ class AFCMultigrupo:
                 np.add.at(grad, ix["kap"], L.T @ gmu)
         return total, grad
 
-    def ajustar(self, nivel: str) -> dict:
-        idx, total = self._indices(nivel)
+    def ajustar(self, nivel: str, libres: frozenset = frozenset()) -> dict:
+        idx, total = self._indices(nivel, frozenset(libres))
         x0 = self._inicio(idx, total)
         r = optimize.minimize(self._objetivo, x0, args=(idx,), jac=True, method="BFGS", options={"gtol": 1e-7, "maxiter": 3000})
         if not np.isfinite(r.fun) or r.fun >= 1e9:
@@ -181,6 +193,33 @@ class AFCMultigrupo:
         rmsea = math.sqrt(self.G) * math.sqrt(max((chi2 - gl) / (gl * self.N), 0.0)) if gl > 0 else float("nan")
         return {"nivel": nivel, "chi2": chi2, "gl": gl, "p": float(stats.chi2.sf(chi2, gl)) if gl > 0 else float("nan"),
                 "cfi": cfi, "tli": tli, "rmsea": rmsea, "parametros": total, "x": r.x, "idx": idx, "convergio": bool(r.success) or r.status == 2}
+
+    def candidatos(self, que: str, libres: frozenset) -> list[tuple[str, int]]:
+        """Parámetros que aún se pueden liberar: cada constructo debe conservar al menos dos preguntas iguales entre
+        grupos (Byrne, Shavelson y Muthén, 1989). En las cargas, la primera de cada constructo (fija en 1) cuenta como igual."""
+        salida = []
+        for f in range(self.k):
+            if que == "lam":
+                propios = [q for q, (_, ff) in enumerate(self.libres) if ff == f]
+                iguales = 1 + sum(("lam", q) not in libres for q in propios)
+            else:
+                propios = [j for j, ff in self.fijas + self.libres if ff == f]
+                iguales = sum(("nu", j) not in libres for j in propios)
+            if iguales > 2:
+                salida += [(que, q) for q in propios if (que, q) not in libres]
+        return salida
+
+    def nombre(self, parametro: tuple[str, int]) -> str:
+        que, q = parametro
+        if que == "lam":
+            j, f = self.libres[q]
+            return f"Carga de {self.items[j]} en {self.factores[f]}"
+        return f"Punto de partida (intercepto) de {self.items[q]}"
+
+    def valores(self, ajuste: dict, parametro: tuple[str, int]) -> list[float]:
+        """El valor estimado del parámetro en cada grupo (sin estandarizar)."""
+        que, q = parametro
+        return [float(ajuste["x"][ix[que][q]]) for ix in ajuste["idx"]]
 
     def cargas_estandarizadas(self, ajuste: dict) -> list[dict[tuple[str, str], float]]:
         salida = []
@@ -201,39 +240,93 @@ LECTURA_NIVEL = {
 NOMBRE_NIVEL = {"configural": "Configural", "metrica": "Métrica", "escalar": "Escalar", "estricta": "Estricta"}
 
 
+def se_sostiene(a: dict, previo: dict) -> bool:
+    """Un nivel se sostiene frente al anterior si el chi-cuadrado no empeora de forma significativa o el CFI no baja más de 0.010."""
+    d_gl = a["gl"] - previo["gl"]
+    p = float(stats.chi2.sf(max(a["chi2"] - previo["chi2"], 0.0), d_gl)) if d_gl > 0 else float("nan")
+    return (not math.isnan(p) and p >= 0.05) or a["cfi"] - previo["cfi"] >= -0.010
+
+
+PARCIAL = {"metrica": "lam", "escalar": "nu"}      # qué se libera cuando el nivel no se sostiene
+
+
+def buscar_parcial(afc: "AFCMultigrupo", nivel: str, previo: dict, actual: dict, libres: frozenset) -> tuple[dict, frozenset, list[dict]] | None:
+    """Invarianza parcial: libera de a un parámetro (el que más baja el chi-cuadrado) hasta que el nivel se sostenga
+    frente al anterior. Devuelve el ajuste final, lo liberado y los pasos; None si no se logra dejando al menos dos
+    preguntas iguales por constructo."""
+    pasos = []
+    while not se_sostiene(actual, previo):
+        mejor = None
+        for cand in afc.candidatos(PARCIAL[nivel], libres):
+            try:
+                a = afc.ajustar(nivel, libres | {cand})
+            except (ErrorGrupos, np.linalg.LinAlgError):
+                continue
+            if mejor is None or a["chi2"] < mejor[1]["chi2"]:
+                mejor = (cand, a)
+        if mejor is None:
+            return None
+        cand, a = mejor
+        baja, d_gl = actual["chi2"] - a["chi2"], actual["gl"] - a["gl"]
+        pasos.append({"parametro": cand, "baja": baja, "gl": d_gl, "p": float(stats.chi2.sf(max(baja, 0.0), d_gl))})
+        libres, actual = libres | {cand}, a
+    return actual, libres, pasos
+
+
 def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str, list[str]]) -> list:
-    """Tabla de invarianza de medida por niveles anidados y cargas por grupo."""
+    """Tabla de invarianza de medida por niveles anidados (con invarianza parcial cuando un nivel no se sostiene) y
+    cargas por grupo."""
     bloques_med = {f: inds for f, inds in bloques_med.items() if len(inds) >= 2}
     if not bloques_med:
         return [texto("La invarianza de medida necesita al menos un constructo con dos o más preguntas.", "aviso")]
     items = list(dict.fromkeys(i for inds in bloques_med.values() for i in inds))
     afc = AFCMultigrupo(bloques_med, [d[items].to_numpy(float) for d in grupos.values()])
-    ajustes = []
-    for nivel in NIVELES:
+    try:
+        base = afc.ajustar("configural")
+    except (ErrorGrupos, np.linalg.LinAlgError):
+        base = None
+    if base is None or base["gl"] < 0:
+        return [texto("El modelo de medición no se puede estimar por separado en cada grupo (pide más de lo que los datos dan): no hay prueba de invarianza.", "aviso")]
+    ajustes = [base]
+
+    def fila_de(nombre: str, a: dict, ref: dict, lectura: str) -> list:
+        d_gl = a["gl"] - ref["gl"]
+        p = float(stats.chi2.sf(max(a["chi2"] - ref["chi2"], 0.0), d_gl)) if d_gl > 0 else float("nan")
+        return [nombre, a["chi2"], a["gl"], p_valor(a["p"]), a["cfi"], a["rmsea"], a["chi2"] - ref["chi2"], d_gl, p_valor(p), a["cfi"] - ref["cfi"], lectura]
+
+    bien = base["cfi"] >= 0.90
+    filas = [["Configural", base["chi2"], base["gl"], p_valor(base["p"]), base["cfi"], base["rmsea"], None, None, None, None,
+              "Punto de partida: " + ("ajuste aceptable." if bien else "el ajuste es flojo (CFI < 0.90); revise primero el modelo de medición.")]]
+    alcanzado, roto = ("configural" if bien else None), not bien
+    previo = anterior = base            # previo: el último nivel que se sostuvo; anterior: el último estimado
+    libres: frozenset = frozenset()
+    liberados: list[tuple[str, dict, dict]] = []      # (nivel, paso, ajuste con que se aceptó el nivel)
+    parciales: list[str] = []
+    sin_parcial = None
+    for nivel in NIVELES[1:]:
         try:
-            ajustes.append(afc.ajustar(nivel))
+            a = afc.ajustar(nivel, libres)
         except (ErrorGrupos, np.linalg.LinAlgError):
             break
-    if not ajustes or ajustes[0]["gl"] < 0:
-        return [texto("El modelo de medición no se puede estimar por separado en cada grupo (pide más de lo que los datos dan): no hay prueba de invarianza.", "aviso")]
-    filas, alcanzado, roto = [], None, False
-    for i, a in enumerate(ajustes):
-        fila = [NOMBRE_NIVEL[a["nivel"]], a["chi2"], a["gl"], p_valor(a["p"]), a["cfi"], a["rmsea"]]
-        if i == 0:
-            se_sostiene = a["cfi"] >= 0.90
-            fila += [None, None, None, None, "Punto de partida: " + ("ajuste aceptable." if se_sostiene else "el ajuste es flojo (CFI < 0.90); revise primero el modelo de medición.")]
+        ajustes.append(a)
+        nombre = NOMBRE_NIVEL[nivel] + (" (con lo liberado antes)" if libres else "")
+        if roto:
+            filas.append(fila_de(nombre, a, anterior, "No se evalúa: el nivel anterior no se sostuvo"))
+        elif se_sostiene(a, previo):
+            filas.append(fila_de(nombre, a, previo, "Se sostiene"))
+            alcanzado, previo = nivel, a
         else:
-            b = ajustes[i - 1]
-            d_chi, d_gl, d_cfi = a["chi2"] - b["chi2"], a["gl"] - b["gl"], a["cfi"] - b["cfi"]
-            p = float(stats.chi2.sf(max(d_chi, 0.0), d_gl)) if d_gl > 0 else float("nan")
-            se_sostiene = (not math.isnan(p) and p >= 0.05) or d_cfi >= -0.010
-            fila += [d_chi, d_gl, p_valor(p), d_cfi, "Se sostiene" if se_sostiene and not roto else
-                     "No se sostiene" if not roto else "No se evalúa: el nivel anterior no se sostuvo"]
-        if se_sostiene and not roto:
-            alcanzado = a["nivel"]
-        else:
-            roto = True
-        filas.append(fila)
+            filas.append(fila_de(nombre, a, previo, "No se sostiene"))
+            hallado = buscar_parcial(afc, nivel, previo, a, libres) if nivel in PARCIAL else None
+            if hallado:
+                parcial, libres, pasos = hallado
+                liberados += [(nivel, paso, parcial) for paso in pasos]
+                filas.append(fila_de(NOMBRE_NIVEL[nivel] + " parcial", parcial, previo, "Se sostiene al liberar " + ", ".join(afc.nombre(x["parametro"]).lower() for x in pasos)))
+                parciales.append(nivel)
+                alcanzado, previo, a = nivel, parcial, parcial
+            else:
+                roto, sin_parcial = True, nivel if nivel in PARCIAL else None
+        anterior = a
     nombres = list(grupos)
     conclusion = {
         None: "No se alcanza ni la invarianza configural: el cuestionario no tiene la misma estructura en los grupos y no conviene compararlos.",
@@ -243,6 +336,16 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
         "escalar": "Se sostiene la invarianza escalar: puede comparar entre grupos tanto las relaciones como los promedios de los conceptos.",
         "estricta": "Se sostiene incluso la invarianza estricta: el cuestionario mide igual en todos los grupos.",
     }[alcanzado]
+    if parciales:
+        que = "el nivel " + {"metrica": "métrico", "escalar": "escalar"}[parciales[0]] if len(parciales) == 1 else "los niveles métrico y escalar"
+        conclusion = {
+            "metrica": "Se sostiene la invarianza métrica parcial: salvo lo liberado, las preguntas pesan igual en los grupos. Puede comparar las relaciones (rutas) entre grupos, pero no los promedios de los conceptos.",
+            "escalar": f"Se sostiene la invarianza escalar, con invarianza parcial en {que}: puede comparar entre grupos las relaciones y los promedios de los conceptos, "
+                       "porque cada concepto conserva al menos dos preguntas que se comportan igual.",
+            "estricta": f"Se sostiene hasta la invarianza estricta, con invarianza parcial en {que}: salvo lo liberado, el cuestionario mide igual en todos los grupos.",
+        }[alcanzado] + " Lo liberado está en la tabla siguiente: son las preguntas que no se comportan igual y conviene mencionarlas en el informe."
+    if sin_parcial:
+        conclusion += (f" Se buscó la invarianza {NOMBRE_NIVEL[sin_parcial].lower()} parcial y no se alcanzó dejando al menos dos preguntas iguales por concepto.")
     salida = [tabla("Invarianza de medida entre grupos (" + ", ".join(nombres) + ")",
                     ["Nivel", "Chi-cuadrado", "gl", "Sig.", "CFI", "RMSEA", "Δ Chi-cuadrado", "Δ gl", "Sig. del cambio", "Δ CFI", "Lectura"], filas,
                     notas=["Cada nivel añade una exigencia al anterior. " + " ".join(f"{NOMBRE_NIVEL[n]}: {LECTURA_NIVEL[n]}" for n in NIVELES),
@@ -250,6 +353,14 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
                            "o el CFI no baja más de 0.010. Con muestras grandes el chi-cuadrado es muy sensible y se prefiere el criterio del CFI.",
                            "Se evalúa solo el modelo de medición (los conceptos y sus preguntas), sin las flechas entre conceptos.",
                            conclusion])]
+    if liberados:
+        filas_l = [[i, NOMBRE_NIVEL[nivel], afc.nombre(paso["parametro"]), *afc.valores(aj, paso["parametro"]), paso["baja"], paso["gl"], p_valor(paso["p"])]
+                   for i, (nivel, paso, aj) in enumerate(liberados, 1)]
+        salida.append(tabla("Invarianza parcial: lo que se dejó libre entre grupos", ["Paso", "Nivel", "Parámetro liberado", *nombres, "Baja del chi-cuadrado", "gl", "Sig."], filas_l,
+                            notas=["Cuando un nivel no se sostiene, la app deja de exigir la igualdad de a un parámetro: el que más mejora el ajuste. Se detiene cuando el nivel se sostiene.",
+                                   "Las columnas de los grupos traen el valor estimado en cada uno (sin estandarizar): ahí se ve en qué grupo la pregunta pesa más o parte de más arriba.",
+                                   "Nunca se liberan todas: cada concepto conserva al menos dos preguntas iguales entre grupos (Byrne, Shavelson y Muthén, 1989). "
+                                   "Es una búsqueda guiada por los datos: confirme que la diferencia tiene sentido (redacción de la pregunta, traducción, contexto del grupo)."]))
     est = afc.cargas_estandarizadas(ajustes[0])
     filas = []
     for clave in est[0]:
@@ -298,7 +409,7 @@ def bloques_rutas_cb(grupos: dict[str, pd.DataFrame], sintaxis: str, obj: str, p
     return [tabla("Relaciones por grupo y diferencias entre grupos", cab, filas,
                   notas=["El modelo completo se estima por separado en cada grupo. La diferencia se prueba sobre los coeficientes sin estandarizar "
                          "(prueba z): una significación menor de 0.05 indica que la relación no es igual en los dos grupos.",
-                         "Estas comparaciones solo valen si arriba se sostiene al menos la invarianza métrica."])]
+                         "Estas comparaciones solo valen si arriba se sostiene al menos la invarianza métrica (completa o parcial)."])]
 
 
 def _f(x) -> float:

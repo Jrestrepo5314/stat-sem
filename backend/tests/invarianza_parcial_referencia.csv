@@ -1,0 +1,37 @@
+"modelo","que","valor"
+"configural","chisq",63.0440347335813
+"configural","df",48
+"configural","cfi",0.983654682360387
+"configural","rmsea",0.0395864490882261
+"configural","npar",60
+"metrica","chisq",100.520739690516
+"metrica","df",54
+"metrica","cfi",0.949455297030532
+"metrica","rmsea",0.0656313636706569
+"metrica","npar",54
+"metrica_parcial","chisq",66.9094721443516
+"metrica_parcial","df",53
+"metrica_parcial","cfi",0.984887382645344
+"metrica_parcial","rmsea",0.0362244993511397
+"metrica_parcial","npar",55
+"escalar_previa","chisq",156.849328266832
+"escalar_previa","df",59
+"escalar_previa","cfi",0.89368687458731
+"escalar_previa","rmsea",0.0910621543497424
+"escalar_previa","npar",49
+"escalar_parcial","chisq",70.3525584462801
+"escalar_parcial","df",58
+"escalar_parcial","cfi",0.986578966677361
+"escalar_parcial","rmsea",0.0326324336837998
+"escalar_parcial","npar",50
+"estricta_previa","chisq",84.5208860960728
+"estricta_previa","df",67
+"estricta_previa","cfi",0.980963587651887
+"estricta_previa","rmsea",0.0361597678800593
+"estricta_previa","npar",41
+"escalar_parcial","carga_com2_g1",1.05937428522108
+"escalar_parcial","intercepto_des1_g1",2.99637174082155
+"escalar_parcial","carga_com2_g2",0.274074072517699
+"escalar_parcial","intercepto_des1_g2",3.89087556285082
+"apunta_metrica","compromiso =~ com2",31.8766155914487
+"apunta_escalar","des1 ~1 ",76.8307435017587

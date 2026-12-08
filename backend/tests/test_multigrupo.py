@@ -131,3 +131,91 @@ def test_grupos_que_no_sirven_se_explican_sin_perder_el_resultado(cliente, ds_id
 def test_sin_grupo_la_salida_no_cambia(cliente, ds_id):
     s = analizar(cliente, ds_id, "sem", sintaxis=MODELO, estimador="ML", grupo="")
     assert not any(b["tipo"] == "tabla" and "grupo" in b["titulo"].lower() for b in s["bloques"])
+
+
+# ---------------------------------------------------------------- invarianza parcial
+
+def _referencia_parcial():
+    import csv
+    from pathlib import Path
+    with open(Path(__file__).parent / "invarianza_parcial_referencia.csv", encoding="utf-8") as f:
+        return {(r["modelo"], r["que"].strip()): float(r["valor"]) for r in csv.DictReader(f)}
+
+
+def _grupos_alterados(sav_demo):
+    """La encuesta de demostración con dos diferencias puestas a propósito en los hombres (igual que en
+    scripts/validar_invarianza_parcial.R): com2 pierde relación con su constructo y des1 sube 0.9 puntos."""
+    df, _ = pyreadstat.read_sav(str(sav_demo))
+    h = df["sexo"] == 2
+    df.loc[h, "com2"] = 0.35 * df.loc[h, "com2"] + 0.65 * ((df.loc[h, "id"] * 7) % 5 + 1)
+    df.loc[h, "des1"] = df.loc[h, "des1"] + 0.9
+    items = [i for inds in BLOQUES.values() for i in inds]
+    return {"Mujer": df.loc[df["sexo"] == 1, items].reset_index(drop=True), "Hombre": df.loc[h, items].reset_index(drop=True)}
+
+
+def test_los_modelos_parciales_reproducen_a_lavaan(sav_demo):
+    grupos = _grupos_alterados(sav_demo)
+    afc = mg.AFCMultigrupo(BLOQUES, [d.to_numpy(float) for d in grupos.values()])
+    carga = ("lam", next(q for q, (j, _) in enumerate(afc.libres) if afc.items[j] == "com2"))
+    intercepto = ("nu", afc.items.index("des1"))
+    ref = _referencia_parcial()
+    for modelo, nivel, libres in (("configural", "configural", []), ("metrica", "metrica", []), ("metrica_parcial", "metrica", [carga]),
+                                  ("escalar_previa", "escalar", [carga]), ("escalar_parcial", "escalar", [carga, intercepto]),
+                                  ("estricta_previa", "estricta", [carga, intercepto])):
+        a = afc.ajustar(nivel, frozenset(libres))
+        assert (a["gl"], a["parametros"]) == (ref[(modelo, "df")], ref[(modelo, "npar")]), modelo
+        assert a["chi2"] == pytest.approx(ref[(modelo, "chisq")], abs=2e-3), modelo
+        assert a["cfi"] == pytest.approx(ref[(modelo, "cfi")], abs=1e-4) and a["rmsea"] == pytest.approx(ref[(modelo, "rmsea")], abs=1e-4), modelo
+    a = afc.ajustar("escalar", frozenset([carga, intercepto]))
+    assert afc.valores(a, carga) == pytest.approx([ref[("escalar_parcial", "carga_com2_g1")], ref[("escalar_parcial", "carga_com2_g2")]], abs=2e-3)
+    assert afc.valores(a, intercepto) == pytest.approx([ref[("escalar_parcial", "intercepto_des1_g1")], ref[("escalar_parcial", "intercepto_des1_g2")]], abs=2e-3)
+
+
+def test_la_busqueda_libera_lo_mismo_que_senala_lavaan(sav_demo):
+    bloques = mg.bloques_invarianza_cb(_grupos_alterados(sav_demo), BLOQUES)
+    inv, lib = bloques[0], bloques[1]
+    assert [f[0] for f in inv.filas] == ["Configural", "Métrica", "Métrica parcial", "Escalar (con lo liberado antes)", "Escalar parcial", "Estricta (con lo liberado antes)"]
+    lecturas = [f[-1] for f in inv.filas]
+    assert lecturas[1] == "No se sostiene" and lecturas[2] == "Se sostiene al liberar carga de com2 en compromiso"
+    assert lecturas[3] == "No se sostiene" and lecturas[4] == "Se sostiene al liberar punto de partida (intercepto) de des1" and lecturas[5] == "Se sostiene"
+    ref = _referencia_parcial()
+    assert inv.filas[2][1] == pytest.approx(ref[("metrica_parcial", "chisq")], abs=2e-3) and inv.filas[4][1] == pytest.approx(ref[("escalar_parcial", "chisq")], abs=2e-3)
+    # el cambio de cada fila se mide contra el último nivel que se sostuvo
+    assert inv.filas[4][6] == pytest.approx(ref[("escalar_parcial", "chisq")] - ref[("metrica_parcial", "chisq")], abs=3e-3) and inv.filas[4][7] == 5
+    assert any("invarianza parcial en los niveles métrico y escalar" in n for n in inv.notas)
+    assert lib.titulo.startswith("Invarianza parcial") and lib.columnas == ["Paso", "Nivel", "Parámetro liberado", "Mujer", "Hombre", "Baja del chi-cuadrado", "gl", "Sig."]
+    assert [f[2] for f in lib.filas] == ["Carga de com2 en compromiso", "Punto de partida (intercepto) de des1"]
+    assert ("apunta_metrica", "compromiso =~ com2") in ref and ("apunta_escalar", "des1 ~1") in ref       # la prueba de puntuación de lavaan señala los mismos
+    assert lib.filas[0][5] == pytest.approx(ref[("metrica", "chisq")] - ref[("metrica_parcial", "chisq")], abs=3e-3)
+    assert lib.filas[0][3] > 1 and lib.filas[0][4] < 0.4 and lib.filas[1][4] - lib.filas[1][3] == pytest.approx(0.9, abs=0.05)
+
+
+def test_cada_concepto_conserva_dos_preguntas_iguales(sav_demo):
+    afc = mg.AFCMultigrupo(BLOQUES, [d.to_numpy(float) for d in _grupos_alterados(sav_demo).values()])
+    assert len(afc.candidatos("lam", frozenset())) == 6 and len(afc.candidatos("nu", frozenset())) == 9
+    q = next(q for q, (j, _) in enumerate(afc.libres) if afc.items[j] == "com2")
+    resto = afc.candidatos("lam", frozenset([("lam", q)]))
+    assert len(resto) == 4 and all(afc.factores[afc.libres[k][1]] != "compromiso" for _, k in resto)
+    dos = mg.AFCMultigrupo({"a": ["cli1", "cli2"], "b": ["com1", "com3"]}, [d[["cli1", "cli2", "com1", "com3"]].to_numpy(float) for d in _grupos_alterados(sav_demo).values()])
+    assert dos.candidatos("lam", frozenset()) == [] and dos.candidatos("nu", frozenset()) == []
+
+
+def test_invarianza_parcial_por_la_api(cliente, sav_demo, tmp_path):
+    df, meta = pyreadstat.read_sav(str(sav_demo))
+    h = df["sexo"] == 2
+    df.loc[h, "com2"] = 0.35 * df.loc[h, "com2"] + 0.65 * ((df.loc[h, "id"] * 7) % 5 + 1)
+    df.loc[h, "des1"] = df.loc[h, "des1"] + 0.9
+    ruta = tmp_path / "alterada.sav"
+    pyreadstat.write_sav(df, str(ruta), variable_value_labels=meta.variable_value_labels)
+    with open(ruta, "rb") as f:
+        r = cliente.post("/api/datasets", files={"archivo": ("alterada.sav", f, "application/octet-stream")})
+    assert r.status_code == 200, r.text
+    s = analizar(cliente, r.json()["id"], "sem", sintaxis=MODELO, estimador="ML", grupo="sexo")
+    assert not _avisos(s), _avisos(s)
+    inv = bloque(s, "Invarianza de medida entre grupos")
+    assert [f[0] for f in inv["filas"]][2] == "Métrica parcial" and len(inv["filas"]) == 6
+    lib = bloque(s, "Invarianza parcial")
+    assert [f[2] for f in lib["filas"]] == ["Carga de com2 en compromiso", "Punto de partida (intercepto) de des1"]
+    titulos = [b.get("titulo") for b in s["bloques"]]
+    assert titulos.index(lib["titulo"]) == titulos.index(inv["titulo"]) + 1
+    assert any("completa o parcial" in n for n in bloque(s, "Relaciones por grupo")["notas"])

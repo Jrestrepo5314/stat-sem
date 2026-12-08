@@ -79,8 +79,9 @@ def _interacciones(sintaxis: str) -> tuple[str, dict[str, tuple[str, str]]]:
                 raise ValueError(f"No se entiende la interacción «{t.strip()}»: se escribe con dos nombres distintos, como x:m.")
             en_latentes = [x for x in partes if x in latentes]
             if en_latentes:
-                raise ValueError(f"La interacción {partes[0]}:{partes[1]} incluye un constructo latente ({', '.join(en_latentes)}). "
-                                 "La moderación entre constructos se estima con el método PLS-SEM; con este método solo entre variables medidas.")
+                raise ValueError(f"Este modelo tiene una moderación entre conceptos ({partes[0]} × {partes[1]}) y el método elegido no puede calcularla. "
+                                 "Qué hacer: cambie el método de estimación a «Mínimos cuadrados parciales (PLS-SEM)» y vuelva a estimar. "
+                                 "(Con el método actual la moderación solo funciona entre variables medidas, no entre conceptos.)")
             faltan = [x for x in partes if x not in [y.strip() for y in der.split("+")]]
             if faltan:
                 raise ValueError(f"Para estimar la interacción {partes[0]}:{partes[1]}, {' y '.join(faltan)} también debe ir como predictor en la misma línea.")

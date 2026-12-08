@@ -23,6 +23,9 @@ export const REMUESTREOS_CB: { valor: number; nombre: string }[] = [
   { valor: 2000, nombre: '2,000 (tarda cerca de un minuto)' },
 ]
 
+/** El servidor avisa así cuando el modelo trae una moderación entre conceptos y el método no es PLS-SEM. */
+export const pideCambiarAPLS = (error: string) => error.includes('cambie el método de estimación a «Mínimos cuadrados parciales (PLS-SEM)»')
+
 export const ESTIMADORES: { clave: string; nombre: string; cuando: string }[] = [
   { clave: 'ML', nombre: 'Máxima verosimilitud (ML)', cuando: 'La opción habitual. Sirve cuando las respuestas tienen cinco o más opciones y la muestra es de 200 casos o más.' },
   { clave: 'MLM', nombre: 'Máxima verosimilitud robusta (MLM)', cuando: 'Lo mismo que ML, con errores típicos y ajuste corregidos (Satorra-Bentler) para cuando las respuestas no siguen la curva normal: muy cargadas a un lado o con colas largas. Necesita casos completos.' },
@@ -184,7 +187,17 @@ export default function AsistenteSEM(p: Props) {
   const otras = numericas.filter((v) => !duenio.has(v.nombre) && !m.latentes.includes(v.nombre))
 
   // ---------- paso 3: revisión
-  const puntos = useMemo(() => revisar(m, variables, p.diagnostico, p.nCasos), [m, variables, p.diagnostico, p.nCasos])
+  // una moderación entre conceptos solo la calcula PLS-SEM: se advierte aquí, antes de estimar
+  const moderacionEntreConceptos = useMemo(() => m.regresiones.map(([, x]) => x)
+    .find((x) => x.includes(':') && x.split(':').some((parte) => m.latentes.includes(parte))), [m])
+  const metodoNoSirve = !!moderacionEntreConceptos && p.estimador !== 'PLS'
+  const puntos = useMemo(() => {
+    const lista = revisar(m, variables, p.diagnostico, p.nCasos)
+    if (!metodoNoSirve) return lista
+    return [{ nivel: 'error' as Nivel, titulo: 'El método elegido no calcula la moderación entre conceptos',
+      detalle: `El modelo tiene una moderación entre conceptos (${moderacionEntreConceptos!.replace(':', ' × ')}) y el método «${ESTIMADORES.find((e) => e.clave === p.estimador)?.nombre ?? p.estimador}» no puede calcularla.`,
+      como: 'cambie el método a «Mínimos cuadrados parciales (PLS-SEM)» con el botón de abajo, o en la lista «¿Con qué método se estima?».' }, ...lista]
+  }, [m, variables, p.diagnostico, p.nCasos, metodoNoSirve, moderacionEntreConceptos, p.estimador])
   const errores = puntos.filter((x) => x.nivel === 'error').length
   const avisos = puntos.filter((x) => x.nivel === 'aviso').length
   const hs = hipotesis(m), meds = mediaciones(m)
@@ -434,6 +447,11 @@ Respuestas: ${valores}` : ''}`}>
             </select>
             <span className="tenue">{ESTIMADORES.find((e) => e.clave === p.estimador)?.cuando}</span>
           </label>
+          {metodoNoSirve && (
+            <div className="error-dialogo">Este método no calcula la moderación entre conceptos que tiene su modelo.{' '}
+              <button className="primario" onClick={() => p.onEstimador('PLS')}>Cambiar el método a PLS-SEM</button>
+            </div>
+          )}
           {(p.estimador === 'PLS' || p.replicas > 0) && (
             <label className="guia-estimador">¿Cuántos remuestreos (bootstrapping)?
               <select value={p.replicas} onChange={(e) => p.onReplicas(Number(e.target.value))}>
@@ -464,7 +482,10 @@ Respuestas: ${valores}` : ''}`}>
               <li><b>Después el modelo completo.</b> Con la medición en orden, se ponen a prueba las hipótesis.</li>
             </ol>
           </div>
-          {p.error && <div className="error-dialogo">{p.error}</div>}
+          {p.error && !(pideCambiarAPLS(p.error) && (p.estimador === 'PLS' || metodoNoSirve)) && <div className="error-dialogo">{p.error}</div>}
+          {p.error && pideCambiarAPLS(p.error) && p.estimador !== 'PLS' && !metodoNoSirve && (
+            <button className="primario" onClick={() => p.onEstimador('PLS')}>Cambiar el método a PLS-SEM</button>
+          )}
           {p.estimado && !p.ocupado && (
             <div className="guia-veredicto ok">
               Estimado. Los números sobre las flechas del diagrama son los coeficientes estandarizados (con * si son significativos).

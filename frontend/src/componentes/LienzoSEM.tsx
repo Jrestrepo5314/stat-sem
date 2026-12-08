@@ -11,7 +11,7 @@ import { analizar, compatibles, generar, modeloVacio, nombreLatenteLibre, propon
 import type { BloqueGrafo, Variable } from '../tipos'
 import { api } from '../api'
 import { lecturaDeLaSintaxis, type Diagnostico } from '../sem/revision'
-import AsistenteSEM, { ESTIMADORES, REMUESTREOS, REMUESTREOS_CB } from './AsistenteSEM'
+import AsistenteSEM, { ESTIMADORES, REMUESTREOS, REMUESTREOS_CB, pideCambiarAPLS } from './AsistenteSEM'
 import { TIPOS_NODO } from './NodosSEM'
 import { TIPOS_ARISTA } from './AristasSEM'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from '../pantallaCompleta'
@@ -376,6 +376,9 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
             <label className="check"><input type="checkbox" checked={estandarizado} onChange={(e) => setEstandarizado(e.target.checked)} /> Coeficientes estandarizados en el diagrama</label>
             {etiquetas && <div className="tenue">El lienzo muestra las estimaciones del último ajuste de este modelo.</div>}
             {error && <div className="error-dialogo">{error}</div>}
+            {error && pideCambiarAPLS(error) && !esPLS && (
+              <button className="primario" onClick={() => { setEstimador('PLS'); setError(null) }}>Cambiar el método a PLS-SEM</button>
+            )}
             <div className="fila-botones">
               <button onClick={onCerrar}>Cerrar</button>
               {tieneRegresiones && (
