@@ -308,3 +308,31 @@ def sem_moderacion():
     meta = {"empleado": ("Número del empleado", {})}
     meta.update({k: (t, escala7) for k, t in textos.items()})
     return df, meta
+
+
+def sem_multigrupo():
+    """420 empleados de una empresa con sedes en Colombia y Perú: el apoyo del jefe aumenta el compromiso y los dos la
+    intención de permanecer. En Perú el apoyo percibido es más alto, y la pregunta com2 se responde más arriba que en
+    Colombia aunque el compromiso sea el mismo (no es invariante: da lugar a la invarianza escalar parcial)."""
+    r = RNG(4101)
+    n1, n2 = 220, 200
+    n = n1 + n2
+    pais = np.repeat([1, 2], [n1, n2])
+    peru = pais == 2
+    apo = r.normal(size=n) + 0.45 * peru
+    com = 0.50 * apo + np.sqrt(1 - .50 ** 2) * r.normal(size=n)
+    per = 0.40 * com + 0.25 * apo + 0.78 * r.normal(size=n)
+    df = pd.DataFrame({"empleado": np.arange(1, n + 1), "pais": pais})
+    textos = {"apo1": "Mi jefe me escucha", "apo2": "Mi jefe me ayuda cuando tengo un problema", "apo3": "Mi jefe reconoce mi trabajo",
+              "com1": "Me siento parte de esta empresa", "com2": "Estoy orgulloso de trabajar aquí", "com3": "Me importa el futuro de la empresa",
+              "per1": "Pienso seguir en la empresa el próximo año", "per2": "No estoy buscando otro trabajo", "per3": "Me veo aquí dentro de tres años"}
+    for pref, lat in (("apo", apo), ("com", com), ("per", per)):
+        for i, c in enumerate([.85, .8, .78], 1):
+            x = c * lat + np.sqrt(1 - c * c) * r.normal(size=n)
+            if f"{pref}{i}" == "com2":
+                x = x + 0.75 * peru
+            df[f"{pref}{i}"] = _likert(x, 7)
+    escala7 = {"1": "Totalmente en desacuerdo", "4": "Ni de acuerdo ni en desacuerdo", "7": "Totalmente de acuerdo"}
+    meta = {"empleado": ("Número del empleado", {}), "pais": ("País de la sede", {"1": "Colombia", "2": "Perú"})}
+    meta.update({k: (t, escala7) for k, t in textos.items()})
+    return df, meta

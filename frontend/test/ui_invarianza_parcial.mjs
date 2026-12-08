@@ -57,7 +57,10 @@ else {
 }
 const lib = t['Invarianza parcial: lo que se dejó libre entre grupos']
 if (!lib || lib.filas.map((f) => f[2]).join(' | ') !== 'Carga de com2 en compromiso | Punto de partida (intercepto) de des1') errores.push('lo liberado: ' + JSON.stringify(lib?.filas))
-await p.evaluate(() => [...[...document.querySelectorAll('.salida')].pop().querySelectorAll('.bloque')].find((x) => x.querySelector('h4')?.textContent.startsWith('Invarianza de medida'))?.scrollIntoView({ block: 'start' }))
+const med = t['Medias latentes: diferencias entre grupos']
+if (!med || med.filas.length !== 3) errores.push('medias latentes con invarianza parcial: ' + JSON.stringify(med?.filas))
+else if (!med.notas.includes('escalar parcial')) errores.push('la nota de las medias no dice que la invarianza es parcial')
+await p.evaluate(() => [...[...document.querySelectorAll('.salida')].pop().querySelectorAll('.bloque')].find((x) => x.querySelector('h4')?.textContent.startsWith('Invarianza parcial'))?.scrollIntoView({ block: 'start' }))
 await espera(400)
 await p.screenshot({ path: OUT + '/ip1_invarianza_parcial.png' })
 await b.close()

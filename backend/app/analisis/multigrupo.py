@@ -221,6 +221,58 @@ class AFCMultigrupo:
         que, q = parametro
         return [float(ajuste["x"][ix[que][q]]) for ix in ajuste["idx"]]
 
+    def _momentos(self, x: np.ndarray, idx: list[dict]) -> np.ndarray:
+        """Medias y covarianzas implicadas de todos los grupos, en un solo vector (grupo a grupo: medias y luego Sigma)."""
+        partes = []
+        for ix in idx:
+            L, Phi, th, nu, kap = self._matrices(x, ix)
+            partes += [nu + L @ kap, (L @ Phi @ L.T + np.diag(th)).ravel()]
+        return np.concatenate(partes)
+
+    def covarianza(self, ajuste: dict) -> np.ndarray:
+        """Matriz de covarianzas de los parámetros estimados, por la información esperada (la que usa lavaan con ML):
+        I = suma por grupos de n_g/N · [Jmu' Sigma^-1 Jmu + 1/2 tr(Sigma^-1 dSigma_a Sigma^-1 dSigma_b)]; Cov = I^-1 / N.
+        El jacobiano de los momentos se saca por diferencias centradas (los momentos son polinomios de los parámetros)."""
+        x, idx = ajuste["x"], ajuste["idx"]
+        q, p, h = len(x), self.p, 1e-5
+        J = np.empty((self.G * (p + p * p), q))
+        for a in range(q):
+            d = np.zeros(q)
+            d[a] = h
+            J[:, a] = (self._momentos(x + d, idx) - self._momentos(x - d, idx)) / (2 * h)
+        info = np.zeros((q, q))
+        for g, ix in enumerate(idx):
+            L, Phi, th, _, _ = self._matrices(x, ix)
+            inv = np.linalg.inv(L @ Phi @ L.T + np.diag(th))
+            base = g * (p + p * p)
+            Jmu = J[base:base + p]
+            A = np.einsum("ij,jka->aik", inv, J[base + p:base + p + p * p].reshape(p, p, q))      # Sigma^-1 dSigma_a
+            info += self.n[g] / self.N * (Jmu.T @ inv @ Jmu + 0.5 * np.einsum("aij,bji->ab", A, A))
+        return np.linalg.inv(info) / self.N
+
+    def medias_latentes(self, ajuste: dict) -> list[dict]:
+        """Diferencia de la media de cada constructo entre cada par de grupos (el segundo menos el primero), con su
+        error típico (método delta) y la diferencia estandarizada con la desviación típica conjunta del constructo.
+        Solo tiene sentido desde el nivel escalar, donde las medias de los constructos quedan libres."""
+        x, idx = ajuste["x"], ajuste["idx"]
+        V = self.covarianza(ajuste)
+        salida = []
+        for f in range(self.k):
+            var = []
+            for ix in idx:
+                _, Phi, _, _, _ = self._matrices(x, ix)
+                var.append(Phi[f, f])
+            for a, b in itertools.combinations(range(self.G), 2):
+                c = np.zeros(len(x))
+                if a > 0:
+                    c[idx[a]["kap"][f]] = -1.0
+                c[idx[b]["kap"][f]] = 1.0
+                dif = float(c @ x)
+                ee = float(math.sqrt(max(c @ V @ c, 0.0)))
+                conjunta = math.sqrt((self.n[a] * var[a] + self.n[b] * var[b]) / (self.n[a] + self.n[b]))
+                salida.append({"factor": self.factores[f], "a": a, "b": b, "dif": dif, "ee": ee, "d": dif / conjunta if conjunta > 0 else float("nan")})
+        return salida
+
     def cargas_estandarizadas(self, ajuste: dict) -> list[dict[tuple[str, str], float]]:
         salida = []
         for ix in ajuste["idx"]:
@@ -301,6 +353,7 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
     previo = anterior = base            # previo: el último nivel que se sostuvo; anterior: el último estimado
     libres: frozenset = frozenset()
     liberados: list[tuple[str, dict, dict]] = []      # (nivel, paso, ajuste con que se aceptó el nivel)
+    escalar = None                                    # el modelo escalar (completo o parcial) que se sostuvo: de ahí salen las medias
     parciales: list[str] = []
     sin_parcial = None
     for nivel in NIVELES[1:]:
@@ -315,6 +368,7 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
         elif se_sostiene(a, previo):
             filas.append(fila_de(nombre, a, previo, "Se sostiene"))
             alcanzado, previo = nivel, a
+            escalar = a if nivel == "escalar" else escalar
         else:
             filas.append(fila_de(nombre, a, previo, "No se sostiene"))
             hallado = buscar_parcial(afc, nivel, previo, a, libres) if nivel in PARCIAL else None
@@ -324,6 +378,7 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
                 filas.append(fila_de(NOMBRE_NIVEL[nivel] + " parcial", parcial, previo, "Se sostiene al liberar " + ", ".join(afc.nombre(x["parametro"]).lower() for x in pasos)))
                 parciales.append(nivel)
                 alcanzado, previo, a = nivel, parcial, parcial
+                escalar = parcial if nivel == "escalar" else escalar
             else:
                 roto, sin_parcial = True, nivel if nivel in PARCIAL else None
         anterior = a
@@ -361,6 +416,7 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
                                    "Las columnas de los grupos traen el valor estimado en cada uno (sin estandarizar): ahí se ve en qué grupo la pregunta pesa más o parte de más arriba.",
                                    "Nunca se liberan todas: cada concepto conserva al menos dos preguntas iguales entre grupos (Byrne, Shavelson y Muthén, 1989). "
                                    "Es una búsqueda guiada por los datos: confirme que la diferencia tiene sentido (redacción de la pregunta, traducción, contexto del grupo)."]))
+    salida += _bloque_medias(afc, escalar, nombres, bool(parciales))
     est = afc.cargas_estandarizadas(ajustes[0])
     filas = []
     for clave in est[0]:
@@ -369,6 +425,37 @@ def bloques_invarianza_cb(grupos: dict[str, pd.DataFrame], bloques_med: dict[str
     salida.append(tabla("Cargas estandarizadas por grupo (modelo configural)", ["Constructo", "Indicador", *nombres, "Mayor diferencia"], filas,
                         notas=["Si la invarianza métrica no se sostiene, las preguntas con mayor diferencia entre grupos son las primeras sospechosas."]))
     return salida
+
+
+def _tamano_d(d: float) -> str:
+    x = abs(d)
+    return "Casi nula" if x < 0.2 else "Pequeña" if x < 0.5 else "Mediana" if x < 0.8 else "Grande"
+
+
+def _bloque_medias(afc: "AFCMultigrupo", escalar: dict | None, nombres: list[str], parcial: bool) -> list:
+    """Medias latentes: ¿en qué grupo es más alto cada concepto? Solo con invarianza escalar (completa o parcial)."""
+    if escalar is None:
+        return [texto("No se comparan los promedios de los conceptos entre grupos: para eso hace falta la invarianza escalar (completa o parcial), y no se sostuvo.")]
+    try:
+        medias = afc.medias_latentes(escalar)
+    except np.linalg.LinAlgError:
+        return [texto("No se pudieron calcular los errores típicos de los promedios de los conceptos.", "aviso")]
+    filas, lecturas = [], []
+    for m in medias:
+        a, b = nombres[m["a"]], nombres[m["b"]]
+        z = m["dif"] / m["ee"] if m["ee"] > 0 else float("nan")
+        p = float(2 * stats.norm.sf(abs(z))) if not math.isnan(z) else float("nan")
+        inf, sup = m["dif"] - 1.959964 * m["ee"], m["dif"] + 1.959964 * m["ee"]
+        filas.append([m["factor"], f"{b} − {a}", m["dif"], m["ee"], z, p_valor(p), f"[{inf:.3f}; {sup:.3f}]".replace("-0.000", "0.000"), m["d"], _tamano_d(m["d"])])
+        if not math.isnan(p) and p < 0.05:
+            lecturas.append(f"{m['factor']} es más {'alto' if m['dif'] > 0 else 'bajo'} en {b} que en {a} (diferencia {_tamano_d(m['d']).lower()}).")
+    notas = ["Compara el promedio de cada concepto (no el de sus preguntas sueltas) entre grupos, con el modelo de invarianza escalar"
+             + (" parcial: la comparación se apoya en las preguntas que quedaron iguales entre grupos." if parcial else "."),
+             "Diferencia: en las unidades de la primera pregunta de cada concepto; positiva si el concepto es más alto en el grupo que se nombra primero. "
+             "Diferencia estandarizada (d): la misma en desviaciones típicas del concepto (0.2 pequeña, 0.5 mediana, 0.8 grande).",
+             " ".join(lecturas) if lecturas else "Ninguna diferencia es significativa: los grupos tienen promedios parecidos en todos los conceptos."]
+    return [tabla("Medias latentes: diferencias entre grupos", ["Constructo", "Comparación", "Diferencia", "Error típ.", "z", "Sig.", "IC 95 %", "Diferencia estandarizada (d)", "Tamaño"],
+                  filas, notas=notas)]
 
 
 def bloques_rutas_cb(grupos: dict[str, pd.DataFrame], sintaxis: str, obj: str, preparar) -> list:

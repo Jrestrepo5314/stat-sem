@@ -32,6 +32,8 @@ interface Props {
   posiciones: Posiciones
   /** Método con que se abre el lienzo (un ejemplo resuelto de PLS-SEM lo trae); por defecto, máxima verosimilitud. */
   estimadorInicial?: string
+  /** Variable de grupo con que se abre «Comparar grupos» (un ejemplo resuelto de comparación de grupos la trae). */
+  grupoInicial?: string
   estimaciones: BloqueGrafo | null
   onCambio: (sintaxis: string, posiciones: Posiciones) => void
   onEjecutar: (parametros: Record<string, unknown>) => Promise<void>
@@ -42,7 +44,7 @@ interface Props {
  * Lienzo del modelo SEM. El modelo (ModeloSEM) es la única fuente de verdad: el lienzo y la
  * sintaxis se derivan de él, y cualquiera de los dos lo modifica.
  */
-export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posiciones, estimadorInicial, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
+export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posiciones, estimadorInicial, grupoInicial, estimaciones, onCambio, onEjecutar, onCerrar }: Props) {
   const [modelo, setModelo] = useState<ModeloSEM>(() => analizar(sintaxis).modelo)
   const [pos, setPos] = useState<Posiciones>(() => disponer(analizar(sintaxis).modelo, posiciones))
   const [texto, setTexto] = useState(sintaxis)
@@ -63,7 +65,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
   const [replicasCB, setReplicasCB] = useState(0)
   const esPLS = estimador === 'PLS'
   // comparar grupos: una variable de pocas categorías (sexo, área…) que no esté en el modelo
-  const [grupo, setGrupo] = useState('')
+  const [grupo, setGrupo] = useState(grupoInicial || '')
   // solo en PLS-SEM: capacidad de predicción (PLSpredict) y mapa de importancia-rendimiento (IPMA)
   const [prediccion, setPrediccion] = useState(false)
   const replicas = esPLS ? replicasPLS : replicasCB

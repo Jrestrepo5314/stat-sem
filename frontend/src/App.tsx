@@ -17,6 +17,7 @@ import ModalResueltos from './componentes/ModalResueltos'
 import VisorGuia from './componentes/VisorGuia'
 import type { EjemploResuelto } from './api'
 import type { Posiciones } from './sem/disposicion'
+import { analizar } from './sem/sintaxis'
 import type { BloqueGrafo } from './tipos'
 import Resultados from './componentes/Resultados'
 import VistaDatos from './componentes/VistaDatos'
@@ -44,7 +45,7 @@ export default function App() {
   const [verCita, setVerCita] = useState(false)
   const [verResueltos, setVerResueltos] = useState(false)
   const [guia, setGuia] = useState<{ titulo: string | null } | null>(null)    // guía de ejemplos abierta (y ejemplo al que salta)
-  const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones; estimador?: string }>({ sintaxis: '', posiciones: {} })
+  const [modeloSEM, setModeloSEM] = useState<{ sintaxis: string; posiciones: Posiciones; estimador?: string; grupo?: string }>({ sintaxis: '', posiciones: {} })
   const [ultimoGrafo, setUltimoGrafo] = useState<BloqueGrafo | null>(null)
   const onCambioSEM = useCallback((sintaxis: string, posiciones: Posiciones) => setModeloSEM((m) => ({ ...m, sintaxis, posiciones })), [])
   const [menuAbierto, setMenuAbierto] = useState<string | null>(null)
@@ -71,9 +72,22 @@ export default function App() {
     try { setDatasets(await api.listarDatasets()) } catch (e) { avisar((e as Error).message) }
   }, [avisar])
 
+  const baseAbierta = useRef<string | null>(null)
   const abrirDataset = useCallback(async (id: string) => {
     try {
       const d = await api.detalle(id)
+      if (baseAbierta.current !== id) {
+        // Al cambiar de base, el lienzo no arrastra lo de la anterior: las estimaciones se quitan siempre, y el modelo
+        // solo se conserva si todas sus variables existen en la base nueva (el mismo cuestionario en otra muestra).
+        const nombres = new Set(d.variables.map((v) => v.nombre))
+        setUltimoGrafo(null)
+        setModeloSEM((m) => {
+          if (!m.sintaxis.trim()) return m
+          const sirve = analizar(m.sintaxis).modelo.observadas.every((o) => o.split(':').every((x) => nombres.has(x) || analizar(m.sintaxis).modelo.latentes.includes(x)))
+          return sirve ? { sintaxis: m.sintaxis, posiciones: m.posiciones, estimador: m.estimador } : { sintaxis: '', posiciones: {} }
+        })
+        baseAbierta.current = id
+      }
       setActivo(d.resumen); setVariables(d.variables); setPeso(d.peso ?? null); setVersion((v) => v + 1)
     } catch (e) { avisar((e as Error).message) }
   }, [avisar])
@@ -81,8 +95,8 @@ export default function App() {
   useEffect(() => { cargarLista() }, [cargarLista])
 
   /** Deja el modelo en el lienzo y lo abre: es lo que hace fácil «ver un SEM». */
-  const sembrarSEM = useCallback((sintaxis: string, estimador?: string) => {
-    setModeloSEM({ sintaxis, posiciones: {}, estimador })
+  const sembrarSEM = useCallback((sintaxis: string, estimador?: string, grupo?: string) => {
+    setModeloSEM({ sintaxis, posiciones: {}, estimador, grupo })
     setUltimoGrafo(null)
     setLienzoSEM(true)
   }, [])
@@ -113,7 +127,7 @@ export default function App() {
     const r = await api.abrirResuelto(e.slug)
     await cargarLista(); await abrirDataset(r.id); setPestana('datos')
     avisar(`Abierto ${r.nombre}: ${r.n_filas} casos, ${r.n_variables} variables`, 'info')
-    if (e.modelo) sembrarSEM(e.modelo, typeof e.parametros?.estimador === 'string' ? e.parametros.estimador : undefined)
+    if (e.modelo) sembrarSEM(e.modelo, typeof e.parametros?.estimador === 'string' ? e.parametros.estimador : undefined, typeof e.parametros?.grupo === 'string' ? e.parametros.grupo : undefined)
     else if (e.procedimiento === 'sem') setLienzoSEM(true)
     else if (e.procedimiento && PROCEDIMIENTOS.some((p) => p.clave === e.procedimiento)) {
       if (ofrecido(edicion, e.procedimiento)) { setIniciales(valores ? { clave: e.procedimiento, valores } : null); setDialogo(e.procedimiento) }
@@ -356,7 +370,7 @@ export default function App() {
           onEjecutar={(p) => ejecutar(dialogo, p)} />
       )}
       {lienzoSEM && activo && (
-        <LienzoSEM datasetId={activo.id} nCasos={activo.n_filas} variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones} estimadorInicial={modeloSEM.estimador}
+        <LienzoSEM datasetId={activo.id} nCasos={activo.n_filas} variables={variables} sintaxis={modeloSEM.sintaxis} posiciones={modeloSEM.posiciones} estimadorInicial={modeloSEM.estimador} grupoInicial={modeloSEM.grupo}
           estimaciones={ultimoGrafo} onCambio={onCambioSEM}
           onCerrar={() => setLienzoSEM(false)} onEjecutar={(p) => ejecutar('sem', p)} />
       )}

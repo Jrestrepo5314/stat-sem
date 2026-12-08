@@ -219,3 +219,61 @@ def test_invarianza_parcial_por_la_api(cliente, sav_demo, tmp_path):
     titulos = [b.get("titulo") for b in s["bloques"]]
     assert titulos.index(lib["titulo"]) == titulos.index(inv["titulo"]) + 1
     assert any("completa o parcial" in n for n in bloque(s, "Relaciones por grupo")["notas"])
+
+
+# ---------------------------------------------------------------- medias latentes
+
+def _referencia_medias(caso):
+    import csv
+    from pathlib import Path
+    with open(Path(__file__).parent / "medias_latentes_referencia.csv", encoding="utf-8") as f:
+        return {(r["factor"], r["comparacion"], r["que"]): float(r["valor"]) for r in csv.DictReader(f) if r["caso"] == caso}
+
+
+@pytest.mark.parametrize("grupo", ["sexo", "area"])
+def test_las_medias_latentes_reproducen_a_lavaan(grupo, sav_demo):
+    df, _ = pyreadstat.read_sav(str(sav_demo))
+    items = [i for inds in BLOQUES.values() for i in inds]
+    afc = mg.AFCMultigrupo(BLOQUES, [df.loc[df[grupo] == v, items].to_numpy(float) for v in sorted(df[grupo].unique())])
+    medias = afc.medias_latentes(afc.ajustar("escalar"))
+    ref = _referencia_medias(grupo)
+    assert len(medias) == 3 * (1 if grupo == "sexo" else 3)
+    for m in medias:
+        clave = (m["factor"], f"{m['b'] + 1}-{m['a'] + 1}")
+        assert m["dif"] == pytest.approx(ref[(*clave, "dif")], abs=1e-4), clave
+        assert m["ee"] == pytest.approx(ref[(*clave, "ee")], abs=1e-4), clave
+        va, vb = ref[(m["factor"], str(m["a"] + 1), "varianza")], ref[(m["factor"], str(m["b"] + 1), "varianza")]
+        na, nb = afc.n[m["a"]], afc.n[m["b"]]
+        assert m["d"] == pytest.approx(ref[(*clave, "dif")] / np.sqrt((na * va + nb * vb) / (na + nb)), abs=1e-3), clave
+
+
+def test_las_medias_latentes_con_invarianza_parcial_reproducen_a_lavaan(sav_demo):
+    grupos = _grupos_alterados(sav_demo)
+    bloques = mg.bloques_invarianza_cb(grupos, BLOQUES)
+    tabla = next(b for b in bloques if b.titulo.startswith("Medias latentes"))
+    ref = _referencia_medias("parcial")
+    assert [f[1] for f in tabla.filas] == ["Hombre − Mujer"] * 3
+    for f in tabla.filas:
+        assert f[2] == pytest.approx(ref[(f[0], "2-1", "dif")], abs=6e-4) and f[3] == pytest.approx(ref[(f[0], "2-1", "ee")], abs=6e-4)      # la tabla redondea a 3 decimales
+    assert any("escalar parcial" in n for n in tabla.notas)
+    # el orden: invarianza, lo liberado, medias latentes, cargas
+    assert [b.titulo.split(":")[0].split(" (")[0] for b in bloques] == ["Invarianza de medida entre grupos", "Invarianza parcial", "Medias latentes", "Cargas estandarizadas por grupo"]
+
+
+def test_medias_latentes_en_la_api_y_sin_invarianza_escalar(cliente, ds_id, sav_demo):
+    s = analizar(cliente, ds_id, "sem", sintaxis=MODELO, estimador="ML", grupo="sexo")
+    t = bloque(s, "Medias latentes")
+    assert t["columnas"] == ["Constructo", "Comparación", "Diferencia", "Error típ.", "z", "Sig.", "IC 95 %", "Diferencia estandarizada (d)", "Tamaño"]
+    des = next(f for f in t["filas"] if f[0] == "desempeno")
+    assert des[1] == "Hombre − Mujer" and des[2] == pytest.approx(-0.158, abs=1e-3) and des[3] == pytest.approx(0.080, abs=1e-3) and des[8] == "Pequeña"
+    assert any("desempeno es más bajo en Hombre que en Mujer" in n for n in t["notas"])
+    # si la invarianza escalar no se alcanza (ni parcial), no hay comparación de promedios y se dice por qué
+    df, _ = pyreadstat.read_sav(str(sav_demo))
+    h = df["sexo"] == 2
+    for v, salto in (("cli1", 2.0), ("cli2", -2.0)):      # dos de los tres puntos de partida de clima se mueven en sentidos opuestos: no quedan dos iguales
+        df.loc[h, v] = df.loc[h, v] + salto
+    items = [i for inds in BLOQUES.values() for i in inds]
+    bloques = mg.bloques_invarianza_cb({"Mujer": df.loc[~h, items].reset_index(drop=True), "Hombre": df.loc[h, items].reset_index(drop=True)}, BLOQUES)
+    assert not any(getattr(b, "titulo", "").startswith("Medias latentes") for b in bloques)
+    assert any(b.tipo == "texto" and "No se comparan los promedios" in b.texto for b in bloques)
+    assert any("Se buscó la invarianza escalar parcial y no se alcanzó" in n for n in bloques[0].notas)

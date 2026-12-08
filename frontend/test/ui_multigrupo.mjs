@@ -92,6 +92,9 @@ else {
   if (inv.filas.map((f) => f[0]).join('|') !== 'Configural|Métrica|Escalar|Estricta') fallo('niveles de invarianza: ' + inv.filas.map((f) => f[0]).join('|'))
   if (Math.abs(Number(inv.filas[0][1]) - 60.636) > 0.01 || inv.filas[0][2] !== '48') fallo('el configural no da chi-cuadrado 60.636 con 48 gl: ' + JSON.stringify(inv.filas[0]))
 }
+const medias = t['Medias latentes: diferencias entre grupos']
+if (!medias || medias.filas.length !== 3 || medias.filas[0][1] !== 'Hombre − Mujer') fallo('medias latentes: ' + JSON.stringify(medias?.filas))
+else if (Math.abs(Number(medias.filas[2][2]) + 0.158) > 0.002) fallo('diferencia de desempeno entre grupos: ' + medias.filas[2][2])
 const cargas = t['Cargas estandarizadas por grupo (modelo configural)']
 if (!cargas || cargas.columnas.join('|') !== 'Constructo|Indicador|Mujer|Hombre|Mayor diferencia') fallo('cargas por grupo: ' + JSON.stringify(cargas?.columnas))
 if (!t['Relaciones por grupo y diferencias entre grupos']) fallo('falta la tabla de relaciones por grupo')

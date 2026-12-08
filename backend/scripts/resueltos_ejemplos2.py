@@ -1,4 +1,4 @@
-"""Segunda tanda de ejemplos resueltos (12 a 40). Las cifras de cada interpretación se leen de la salida de la app."""
+"""Segunda tanda de ejemplos resueltos (12 a 41). Las cifras de cada interpretación se leen de la salida de la app."""
 from __future__ import annotations
 
 import resueltos_datos as D1
@@ -703,6 +703,55 @@ def _apa_mod(r):
             f"El modelo explicó el {n(100 * r2[1], 1)} % de la varianza del desempeño.")
 
 
+# ----------------------------------------------------------------------------- 41 comparación de grupos
+MULTIGRUPO = ("apoyo =~ apo1 + apo2 + apo3\ncompromiso =~ com1 + com2 + com3\npermanencia =~ per1 + per2 + per3\n"
+              "compromiso ~ apoyo\npermanencia ~ apoyo + compromiso")
+
+
+def _s(x):
+    """Significación dentro de una frase: «Sig. < 0.001» o «Sig. = 0.029»."""
+    return "Sig. < 0.001" if x == "<0.001" else f"Sig. = {x}"
+
+
+def _i_mg(r):
+    s = r["principal"]
+    inv = {f[0]: f for f in T(s, "Invarianza de medida entre grupos").filas}
+    lib = T(s, "Invarianza parcial").filas[0]
+    med = {f[0]: f for f in T(s, "Medias latentes").filas}
+    rel = T(s, "Relaciones por grupo").filas
+    conf, met, esc, par = inv["Configural"], inv["Métrica"], inv["Escalar"], inv["Escalar parcial"]
+    sig = [f for f in rel if f[6] is not None and f[6] != "<0.001" and float(f[6]) < 0.05 or f[6] == "<0.001"]
+    return [
+        "Antes de comparar dos grupos hay que comprobar que el cuestionario mide lo mismo en ambos. Si no, una diferencia entre países podría venir de cómo se entienden las preguntas y no de lo que piensan los empleados. "
+        "La app lo comprueba por niveles, cada uno más exigente que el anterior.",
+        f"Configural (misma estructura): χ²({int(conf[2])}) = {n(conf[1])}, CFI = {n(conf[4], 3)}, RMSEA = {n(conf[5], 3)}: buen punto de partida. "
+        f"Métrica (mismas cargas): el ajuste no empeora (Δχ² = {n(met[6])}, Δgl = {int(met[7])}, {_s(met[8])}): las preguntas pesan igual en los dos países, así que se pueden comparar las relaciones.",
+        f"Escalar (mismos puntos de partida): aquí el ajuste sí empeora (Δχ² = {n(esc[6])}, {_s(esc[8])}; el CFI baja {n(abs(esc[9]), 3)}). Alguna pregunta se responde más arriba en un país aunque el concepto sea el mismo. "
+        f"La app la busca: es com2 («Estoy orgulloso de trabajar aquí»), cuyo punto de partida es {n(lib[3], 3)} en Colombia y {n(lib[4], 3)} en Perú. "
+        f"Al dejar de exigirle igualdad, el nivel se sostiene (Δχ² = {n(par[6])}, Δgl = {int(par[7])}, {_s(par[8])}): hay invarianza escalar parcial.",
+        "Qué significa: en Perú se declara más orgullo con el mismo nivel de compromiso (una diferencia de expresión, no de compromiso). Como el compromiso conserva dos preguntas que se comportan igual (com1 y com3), "
+        "sus promedios se pueden comparar entre países. Comparar los promedios simples de las tres preguntas habría inflado el compromiso de Perú.",
+        f"Medias latentes (Perú − Colombia): el apoyo del jefe es más alto en Perú ({n(med['apoyo'][2], 3)}, {_s(med['apoyo'][5])}, d = {n(med['apoyo'][7])}); "
+        f"en compromiso la diferencia es {n(med['compromiso'][2], 3)} ({_s(med['compromiso'][5])}, d = {n(med['compromiso'][7])}) y en permanencia {n(med['permanencia'][2], 3)} "
+        f"({_s(med['permanencia'][5])}, d = {n(med['permanencia'][7])}). La diferencia clara es la del apoyo; las otras dos son pequeñas y quedan cerca del límite de 0.05.",
+        "Relaciones por país: " + ("; ".join(f"{f[0]} vale {n(f[1], 3)} en Colombia y {n(f[3], 3)} en Perú ({_s(f[6])} para la diferencia)" for f in rel) + ". ")
+        + (f"Solo difiere {sig[0][0]}, y por poco: con tres comparaciones y una significación tan cerca de 0.05, tómelo como un indicio, no como un hallazgo firme."
+           if len(sig) == 1 else "Ninguna relación difiere entre países." if not sig else "Lea con cautela las diferencias cercanas a 0.05."),
+    ]
+
+
+def _apa_mg(r):
+    s = r["principal"]
+    inv = {f[0]: f for f in T(s, "Invarianza de medida entre grupos").filas}
+    med = {f[0]: f for f in T(s, "Medias latentes").filas}
+    conf, met, esc, par = inv["Configural"], inv["Métrica"], inv["Escalar"], inv["Escalar parcial"]
+    return (f"Se evaluó la invarianza de medida entre Colombia (n = 220) y Perú (n = 200) con un análisis factorial confirmatorio multigrupo. El modelo configural ajustó bien, "
+            f"χ²({int(conf[2])}) = {n(conf[1])}, CFI = {a(conf[4], 3)}, RMSEA = {a(conf[5], 3)}. La invarianza métrica se sostuvo, Δχ²({int(met[7])}) = {n(met[6])}, {p(met[8])}; "
+            f"la escalar no, Δχ²({int(esc[7])}) = {n(esc[6])}, {p(esc[8])}, ΔCFI = {a(esc[9], 3)}. Al liberar el intercepto de un ítem de compromiso (com2) se alcanzó la invarianza escalar parcial, "
+            f"Δχ²({int(par[7])}) = {n(par[6])}, {p(par[8])}. Con ese modelo, la media latente del apoyo del jefe fue mayor en Perú (diferencia = {n(med['apoyo'][2])}, "
+            f"EE = {n(med['apoyo'][3])}, {p(med['apoyo'][5])}, d = {n(med['apoyo'][7])}).")
+
+
 ABRIR = "Archivo → Ejemplos resueltos → «{t}» → Abrir la base y el análisis (el cuadro se abre con las variables ya puestas)."
 
 EJEMPLOS2 = [
@@ -973,4 +1022,26 @@ EJEMPLOS2 = [
          practica=["Quite la interacción (deje desempeno ~ capacitacion + autonomia) y estime de nuevo. ¿Cuánto baja el R cuadrado?",
                    "Cambie el estimador a máxima verosimilitud con la interacción puesta. ¿Qué le dice la app y por qué?",
                    "Suba los remuestreos a 5,000. ¿Cambian los coeficientes? ¿Y los intervalos?"]),
+    dict(carpeta="41_sem_comparacion_grupos_invarianza_medias", archivo="compromiso_dos_paises.sav", datos=D.sem_multigrupo, procedimiento="sem", tema="SEM", modelo=MULTIGRUPO,
+         parametros=dict(estimador="ML", grupo="pais"),
+         titulo="Comparar grupos en un SEM: invarianza de medida, invarianza parcial y medias latentes",
+         corta="420 empleados de Colombia y Perú: ¿el cuestionario mide lo mismo en los dos países? Invarianza por niveles, una pregunta que se comporta distinto (invarianza parcial) "
+               "y comparación de los promedios de los conceptos.",
+         caso=["Una empresa con sedes en Colombia (220 empleados) y Perú (200) aplicó el mismo cuestionario en los dos países: tres preguntas sobre el apoyo del jefe (apo1-apo3), "
+               "tres sobre el compromiso (com1-com3) y tres sobre la intención de permanecer (per1-per3), de 1 a 7.",
+               "Recursos Humanos quiere saber dos cosas: si el apoyo, el compromiso y la permanencia son más altos en un país que en el otro, y si las relaciones entre ellos son iguales. "
+               "Antes de responder hay que comprobar que el cuestionario mide lo mismo en los dos países: eso es la invarianza de medida."],
+         pasos=["Archivo → Ejemplos resueltos → «Comparar grupos en un SEM» → Abrir la base y el modelo. El modelo queda dibujado en el lienzo y «Comparar grupos» en la variable pais.",
+                "Si prefiere construirlo usted: SEM → Construir un modelo, cree los tres conceptos y las tres relaciones (o escriba la sintaxis de abajo en «Modo avanzado») "
+                "y en «Comparar grupos (opcional)» elija pais.",
+                "Estimador: máxima verosimilitud (ML). Pulse «Estimar el modelo completo».",
+                "Cierre la ventana del modelo. Los resultados empiezan por la comparación entre grupos: invarianza de medida, lo que se dejó libre, medias latentes, cargas por grupo y relaciones por grupo. "
+                "Después siguen los resultados con todos los casos juntos."],
+         sintaxis=MULTIGRUPO,
+         corridas=[("principal", "sem", dict(sintaxis=MULTIGRUPO, estimador="ML", grupo="pais"))],
+         omitir=["Varianzas y covarianzas", "Modelo de medición (cargas)", "Índices de modificación", "Confiabilidad y validez convergente", "Validez discriminante", "R cuadrado", "Efectos indirectos"],
+         interpretar=_i_mg, apa=_apa_mg,
+         practica=["Calcule el promedio simple de com1, com2 y com3 (con «Calcular variable») y compárelo entre países con una prueba t. ¿Por qué da una diferencia mayor que la media latente?",
+                   "Quite com2 del modelo y estime de nuevo con los grupos. ¿Se sostiene ahora la invarianza escalar completa?",
+                   "Cambie el estimador a PLS-SEM con los mismos grupos. ¿Qué dice el procedimiento MICOM sobre la igualdad de medias del compromiso?"]),
 ]
