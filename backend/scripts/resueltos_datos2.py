@@ -310,6 +310,30 @@ def sem_moderacion():
     return df, meta
 
 
+def sem_mediacion_pls():
+    """300 clientes de una cadena de ferreterías: la calidad del servicio y el precio justo aumentan la satisfacción, y
+    la satisfacción aumenta la lealtad. La calidad y el precio no llegan a la lealtad por otro camino (mediación total)."""
+    r = RNG(4201)
+    n = 300
+    cal = r.normal(size=n)
+    pre = 0.35 * cal + np.sqrt(1 - .35 ** 2) * r.normal(size=n)
+    sat = 0.45 * cal + 0.30 * pre + 0.74 * r.normal(size=n)
+    sat = (sat - sat.mean()) / sat.std()
+    lea = 0.55 * sat + np.sqrt(1 - .55 ** 2) * r.normal(size=n)
+    df = pd.DataFrame({"cliente": np.arange(1, n + 1)})
+    textos = {"cal1": "Me atienden con rapidez", "cal2": "El personal sabe asesorarme", "cal3": "Encuentro lo que busco",
+              "pre1": "Los precios son justos", "pre2": "Lo que pago corresponde a lo que recibo", "pre3": "Los precios se comparan bien con otras ferreterías",
+              "sat1": "Estoy satisfecho con esta ferretería", "sat2": "Comprar aquí fue una buena decisión", "sat3": "La ferretería cumple lo que espero",
+              "lea1": "Volveré a comprar aquí", "lea2": "Recomendaría esta ferretería", "lea3": "Es mi primera opción cuando necesito materiales"}
+    for pref, lat in (("cal", cal), ("pre", pre), ("sat", sat), ("lea", lea)):
+        for i, c in enumerate([.85, .8, .78], 1):
+            df[f"{pref}{i}"] = _likert(c * lat + np.sqrt(1 - c * c) * r.normal(size=n), 7)
+    escala7 = {"1": "Totalmente en desacuerdo", "4": "Ni de acuerdo ni en desacuerdo", "7": "Totalmente de acuerdo"}
+    meta = {"cliente": ("Número del cliente", {})}
+    meta.update({k: (t, escala7) for k, t in textos.items()})
+    return df, meta
+
+
 def sem_multigrupo():
     """420 empleados de una empresa con sedes en Colombia y Perú: el apoyo del jefe aumenta el compromiso y los dos la
     intención de permanecer. En Perú el apoyo percibido es más alto, y la pregunta com2 se responde más arriba que en

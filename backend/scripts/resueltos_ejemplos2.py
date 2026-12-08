@@ -752,6 +752,53 @@ def _apa_mg(r):
             f"EE = {n(med['apoyo'][3])}, {p(med['apoyo'][5])}, d = {n(med['apoyo'][7])}).")
 
 
+# ----------------------------------------------------------------------------- 42 PLS-SEM con mediación y ajuste global
+MEDIACION_PLS = ("calidad =~ cal1 + cal2 + cal3\nprecio =~ pre1 + pre2 + pre3\nsatisfaccion =~ sat1 + sat2 + sat3\nlealtad =~ lea1 + lea2 + lea3\n"
+                 "satisfaccion ~ calidad + precio\nlealtad ~ satisfaccion")
+
+
+def _i_medpls(r):
+    s = r["principal"]
+    car = T(s, "Modelo de medición").filas
+    cal = T(s, "Confiabilidad y validez convergente").filas
+    ht = T(s, "Validez discriminante (HTMT)").filas
+    es = {f[0]: f for f in T(s, "Modelo estructural").filas}
+    cs, ps, sl = es["calidad → satisfaccion"], es["precio → satisfaccion"], es["satisfaccion → lealtad"]
+    r2 = {f[0]: f for f in T(s, "R cuadrado").filas}
+    ind = {f[0]: f for f in T(s, "Efectos indirectos").filas}
+    ic, ip = ind["calidad → satisfaccion → lealtad"], ind["precio → satisfaccion → lealtad"]
+    sat, est = T(s, "Ajuste global del modelo").filas
+    return [
+        "Por qué PLS-SEM: el interés es explicar y predecir la lealtad, y saber por qué camino llegan a ella la calidad y el precio. "
+        "La significación de cada coeficiente sale del remuestreo (bootstrapping).",
+        f"Medición: las doce cargas van de {n(min(f[3] for f in car), 3)} a {n(max(f[3] for f in car), 3)} (se pide 0.708 o más). La confiabilidad compuesta va de {n(min(f[4] for f in cal), 3)} a {n(max(f[4] for f in cal), 3)} "
+        f"y la AVE de {n(min(f[5] for f in cal), 3)} a {n(max(f[5] for f in cal), 3)}: confiabilidad y validez convergente adecuadas. El HTMT más alto es {n(max(f[1] for f in ht), 3)}, por debajo de 0.85: los cuatro constructos se distinguen.",
+        f"Rutas: la calidad del servicio aumenta la satisfacción (β = {n(cs[1], 3)}, IC 95 % {cs[5]}) y el precio justo también (β = {n(ps[1], 3)}, IC 95 % {ps[5]}). "
+        f"La satisfacción aumenta la lealtad (β = {n(sl[1], 3)}, IC 95 % {sl[5]}). Las tres rutas se sostienen: ningún intervalo incluye el cero.",
+        f"R cuadrado: el modelo explica el {n(100 * r2['satisfaccion'][1], 1)} % de la varianza de la satisfacción y el {n(100 * r2['lealtad'][1], 1)} % de la lealtad.",
+        f"Mediación: la calidad llega a la lealtad a través de la satisfacción (efecto indirecto = {n(ic[1], 3)}, IC 95 % {ic[5]}) y el precio también (efecto indirecto = {n(ip[1], 3)}, IC 95 % {ip[5]}). "
+        "Los dos intervalos dejan fuera el cero: los efectos indirectos existen. Como el modelo no tiene flechas directas hacia la lealtad, la app no puede decir si la mediación es total o parcial: para saberlo se añade la flecha directa y se mira si es significativa (primer ejercicio de práctica).",
+        f"Ajuste global: el SRMR del modelo saturado es {n(sat[1], 3)} y el del modelo estimado {n(est[1], 3)}; los dos están por debajo de 0.08 ({est[3].lower()}). "
+        "El saturado deja que todos los constructos se relacionen entre sí; el estimado solo permite las tres flechas dibujadas. Los dos valores son cercanos y los dos son buenos: el modelo reproduce bien los datos sin flechas directas de la calidad y el precio a la lealtad, "
+        "lo que es compatible con una mediación total. Se informa el SRMR del modelo estimado.",
+        "Para la ferretería: mejorar el servicio o ajustar los precios solo trae clientes fieles si antes los deja satisfechos; conviene medir la satisfacción como señal temprana.",
+    ]
+
+
+def _apa_medpls(r):
+    s = r["principal"]
+    es = {f[0]: f for f in T(s, "Modelo estructural").filas}
+    cs, ps, sl = es["calidad → satisfaccion"], es["precio → satisfaccion"], es["satisfaccion → lealtad"]
+    r2 = {f[0]: f for f in T(s, "R cuadrado").filas}
+    ind = {f[0]: f for f in T(s, "Efectos indirectos").filas}
+    ic, ip = ind["calidad → satisfaccion → lealtad"], ind["precio → satisfaccion → lealtad"]
+    est = T(s, "Ajuste global del modelo").filas[1]
+    return (f"Se estimó un modelo PLS-SEM con 1,000 remuestreos. El ajuste del modelo estimado fue adecuado (SRMR = {a(est[1], 3)}). "
+            f"La calidad del servicio (β = {a(cs[1])}, IC 95 % {cs[5]}) y el precio justo (β = {a(ps[1])}, IC 95 % {ps[5]}) predijeron la satisfacción (R² = {a(r2['satisfaccion'][1])}), "
+            f"y la satisfacción predijo la lealtad (β = {a(sl[1])}, IC 95 % {sl[5]}; R² = {a(r2['lealtad'][1])}). "
+            f"Los efectos indirectos sobre la lealtad fueron significativos para la calidad ({a(ic[1])}, IC 95 % {ic[5]}) y para el precio ({a(ip[1])}, IC 95 % {ip[5]}).")
+
+
 ABRIR = "Archivo → Ejemplos resueltos → «{t}» → Abrir la base y el análisis (el cuadro se abre con las variables ya puestas)."
 
 EJEMPLOS2 = [
@@ -1044,4 +1091,24 @@ EJEMPLOS2 = [
          practica=["Calcule el promedio simple de com1, com2 y com3 (con «Calcular variable») y compárelo entre países con una prueba t. ¿Por qué da una diferencia mayor que la media latente?",
                    "Quite com2 del modelo y estime de nuevo con los grupos. ¿Se sostiene ahora la invarianza escalar completa?",
                    "Cambie el estimador a PLS-SEM con los mismos grupos. ¿Qué dice el procedimiento MICOM sobre la igualdad de medias del compromiso?"]),
+    dict(carpeta="42_pls_sem_mediacion_ajuste_srmr", archivo="lealtad_ferreterias.sav", datos=D.sem_mediacion_pls, procedimiento="sem", tema="SEM", modelo=MEDIACION_PLS,
+         parametros=dict(estimador="PLS"),
+         titulo="PLS-SEM con mediación y ajuste global: ¿la satisfacción lleva a la lealtad?",
+         corta="300 clientes de ferreterías: la calidad del servicio y el precio justo aumentan la satisfacción, y esta la lealtad. PLS-SEM con remuestreo, efectos indirectos y SRMR del modelo saturado y del estimado.",
+         caso=["Una cadena de ferreterías quiere clientes que vuelvan. Cree que la calidad del servicio y unos precios justos consiguen clientes fieles, pero no de forma directa: "
+               "primero dejan al cliente satisfecho, y es la satisfacción la que lo hace volver. Eso es una mediación: una causa actúa a través de otra variable.",
+               "Se encuestó a 300 clientes con doce preguntas (1 a 7): tres de calidad del servicio (cal1-cal3), tres de precio justo (pre1-pre3), tres de satisfacción (sat1-sat3) y tres de lealtad (lea1-lea3).",
+               "Además de las rutas, interesa saber si el modelo dibujado reproduce bien los datos. Para eso PLS-SEM tiene un índice de ajuste global, el SRMR."],
+         pasos=["Archivo → Ejemplos resueltos → «PLS-SEM con mediación y ajuste global» → Abrir la base y el modelo. El modelo queda dibujado en el lienzo y el estimador en PLS-SEM.",
+                "Si prefiere construirlo usted: SEM → Construir un modelo. En el asistente, cree los cuatro conceptos y las tres relaciones (calidad y precio hacia satisfacción; satisfacción hacia lealtad); "
+                "o en «Modo avanzado» escriba la sintaxis de abajo.",
+                "Estimador: Mínimos cuadrados parciales (PLS-SEM). Remuestreos: 1,000. Pulse «Estimar el modelo completo».",
+                "Cierre la ventana del modelo y lea los resultados en orden: medición, rutas, R cuadrado, efectos indirectos y, al final, «Ajuste global del modelo»."],
+         sintaxis=MEDIACION_PLS,
+         corridas=[("principal", "sem", dict(sintaxis=MEDIACION_PLS, estimador="PLS", replicas=1000))],
+         omitir=["Cargas cruzadas", "Validez discriminante (criterio de Fornell-Larcker)"],
+         interpretar=_i_medpls, apa=_apa_medpls,
+         practica=["Añada la flecha directa de la calidad a la lealtad (lealtad ~ satisfaccion + calidad) y estime de nuevo. ¿Es significativa? ¿Cambia el SRMR del modelo estimado?",
+                   "Quite la flecha del precio a la satisfacción y estime de nuevo. ¿Qué pasa con el SRMR del modelo estimado frente al saturado, y qué le dice la nota de la tabla?",
+                   "Estime el mismo modelo por máxima verosimilitud. Compare el SRMR con el de PLS-SEM y mire qué otros índices aparecen."]),
 ]
