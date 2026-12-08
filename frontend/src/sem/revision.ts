@@ -3,7 +3,7 @@
 // Todo es función pura del modelo y del diagnóstico de los datos, para poder probarlo.
 
 import type { Variable } from '../tipos'
-import type { ModeloSEM } from './sintaxis'
+import { dimensionesDe, superiorDe, type ModeloSEM } from './sintaxis'
 
 export interface DiagnosticoVariable {
   validos: number
@@ -75,7 +75,9 @@ export function lecturaDeLaSintaxis(m: ModeloSEM): { linea: string; lectura: str
   const out: { linea: string; lectura: string }[] = []
   for (const l of m.latentes) {
     const inds = m.cargas.filter(([lat]) => lat === l).map(([, i]) => i)
-    if (inds.length) out.push({ linea: `${l} =~ ${inds.join(' + ')}`, lectura: `«${l}» se mide con ${lista(inds)}.` })
+    const dims = dimensionesDe(m, l)
+    if (inds.length) out.push({ linea: `${l} =~ ${inds.join(' + ')}`, lectura: dims.length === inds.length
+      ? `«${l}» es un concepto general que agrupa a ${lista(dims)}.` : `«${l}» se mide con ${lista(inds)}.` })
   }
   for (const d of [...new Set(m.regresiones.map(([dep]) => dep))]) {
     const preds = causasDe(m, d)
@@ -95,7 +97,7 @@ export function lecturaDeLaSintaxis(m: ModeloSEM): { linea: string; lectura: str
 export function gradosDeLibertad(m: ModeloSEM): { observadas: number; parametros: number; gl: number } {
   const p = m.observadas.length
   const cargas = m.latentes.reduce((s, l) => s + Math.max(0, m.cargas.filter(([lat]) => lat === l).length - 1), 0)
-  const explicadas = new Set(m.regresiones.map(([d]) => d))
+  const explicadas = new Set([...m.regresiones.map(([d]) => d), ...m.latentes.filter((l) => superiorDe(m, l))])   // a una dimensión la explica su constructo
   const exogenas = m.latentes.filter((l) => !explicadas.has(l))
   const covExogenas = (exogenas.length * (exogenas.length - 1)) / 2
   const declaradas = m.covarianzas.filter(([a, b]) => !(exogenas.includes(a) && exogenas.includes(b))).length
@@ -107,7 +109,9 @@ export function gradosDeLibertad(m: ModeloSEM): { observadas: number; parametros
 export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico | null, nCasos: number): Punto[] {
   const puntos: Punto[] = []
   const porNombre = new Map(variables.map((v) => [v.nombre, v]))
-  const conItems = m.latentes.map((l) => ({ l, items: itemsDe(m, l) }))
+  const todos = m.latentes.map((l) => ({ l, items: itemsDe(m, l), dims: dimensionesDe(m, l) }))
+  const generales = todos.filter((c) => c.dims.length)          // conceptos generales (orden superior): se miden con otros conceptos
+  const conItems = todos.filter((c) => !c.dims.length)
 
   // 1. cada constructo con sus ítems
   const sinItems = conItems.filter((c) => c.items.length < 2)
@@ -124,6 +128,27 @@ export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico |
       como: 'Si la encuesta tiene otra pregunta de ese concepto, añádala en el paso 1.' })
   } else {
     puntos.push({ nivel: 'ok', titulo: 'Cada concepto tiene tres o más preguntas', detalle: conItems.map((c) => `«${c.l}»: ${c.items.length}`).join(' · '), como: '' })
+  }
+
+  // 1b. conceptos generales: los que agrupan a otros conceptos
+  for (const g of generales) {
+    const conFlechas = g.dims.filter((d) => m.regresiones.some(([dep, p]) => dep === d || p === d || p.split(':').includes(d)))
+    if (g.dims.length < 2) {
+      puntos.push({ nivel: 'error', titulo: `El concepto general «${g.l}» tiene una sola dimensión`,
+        detalle: `Solo agrupa a «${g.dims[0]}». Un concepto general resume lo que tienen en común dos o más conceptos.`,
+        como: 'En el paso 1, marque otra dimensión o quite el concepto general.' })
+    } else if (g.items.length) {
+      puntos.push({ nivel: 'aviso', titulo: `«${g.l}» mezcla conceptos y preguntas`,
+        detalle: `Agrupa a ${lista(g.dims.map((d) => `«${d}»`))} y además tiene preguntas propias (${lista(g.items)}). El método PLS-SEM no lo admite.`,
+        como: 'Forme otra dimensión con esas preguntas o quítelas del concepto general.' })
+    } else if (conFlechas.length) {
+      puntos.push({ nivel: 'aviso', titulo: 'Hay dimensiones con relaciones propias',
+        detalle: `${lista(conFlechas.map((d) => `«${d}»`))} ${conFlechas.length > 1 ? 'son dimensiones' : 'es una dimensión'} de «${g.l}» y además ${conFlechas.length > 1 ? 'tienen' : 'tiene'} flechas con otros conceptos. El método PLS-SEM no lo admite.`,
+        como: `Relacione los demás conceptos con «${g.l}», no con sus dimensiones.` })
+    } else {
+      puntos.push({ nivel: 'ok', titulo: `«${g.l}» es un concepto general con ${g.dims.length} dimensiones`,
+        detalle: `Agrupa a ${lista(g.dims.map((d) => `«${d}»`))}. En los libros se llama constructo de orden superior.`, como: '' })
+    }
   }
 
   // 2. una pregunta, un solo concepto
@@ -201,7 +226,7 @@ export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico |
   if (m.latentes.length >= 2 && m.regresiones.length === 0) {
     puntos.push({ nivel: 'aviso', titulo: 'No hay relaciones entre los conceptos', detalle: 'Así el modelo solo comprueba la medición (análisis factorial confirmatorio). Es un buen primer paso, pero no pone a prueba ninguna hipótesis.', como: 'Si su teoría dice que un concepto influye en otro, indíquelo en el paso 2.' })
   }
-  const sueltos = m.regresiones.length ? m.latentes.filter((l) => !m.regresiones.some(([d, p]) => d === l || p === l)) : []
+  const sueltos = m.regresiones.length ? m.latentes.filter((l) => !superiorDe(m, l) && !m.regresiones.some(([d, p]) => d === l || p === l)) : []
   if (sueltos.length) {
     puntos.push({ nivel: 'aviso', titulo: 'Hay conceptos que no se relacionan con ningún otro', detalle: `${lista(sueltos.map((l) => `«${l}»`))} no influye en nada ni depende de nada.`, como: 'Conéctelo en el paso 2 o quítelo si no hace parte de la teoría.' })
   }

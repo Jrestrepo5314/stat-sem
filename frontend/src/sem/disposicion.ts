@@ -14,19 +14,24 @@ export type Posiciones = Record<string, { x: number; y: number }>
 export function disponer(m: ModeloSEM, previas: Posiciones = {}): Posiciones {
   const pos: Posiciones = {}
   const indicadores = new Map<string, string[]>()
-  for (const [lat, ind] of m.cargas) indicadores.set(lat, [...(indicadores.get(lat) ?? []), ind])
+  const latentes = new Set(m.latentes)
+  // orden superior (G =~ F1 + F2): las dimensiones son constructos con su propio sitio, a la izquierda del superior
+  const flechas: [string, string][] = [...m.regresiones]
+  for (const [lat, ind] of m.cargas) {
+    if (latentes.has(ind)) { if (ind !== lat) flechas.push([lat, ind]) } else indicadores.set(lat, [...(indicadores.get(lat) ?? []), ind])
+  }
   const esIndicador = new Set(m.cargas.map(([, i]) => i))
 
   // orden topológico por las regresiones entre latentes: exógenos primero
   const entrantes = new Map(m.latentes.map((l) => [l, 0]))
-  for (const [dep, pred] of m.regresiones) if (entrantes.has(dep) && entrantes.has(pred)) entrantes.set(dep, entrantes.get(dep)! + 1)
+  for (const [dep, pred] of flechas) if (entrantes.has(dep) && entrantes.has(pred)) entrantes.set(dep, entrantes.get(dep)! + 1)
   const orden: string[] = []
   const pendientes = new Set(m.latentes)
   while (pendientes.size) {
     const libres = [...pendientes].filter((l) => entrantes.get(l) === 0)
     for (const l of (libres.length ? libres : [...pendientes])) {
       orden.push(l); pendientes.delete(l)
-      for (const [dep, pred] of m.regresiones) if (pred === l && entrantes.has(dep)) entrantes.set(dep, entrantes.get(dep)! - 1)
+      for (const [dep, pred] of flechas) if (pred === l && entrantes.has(dep)) entrantes.set(dep, entrantes.get(dep)! - 1)
     }
   }
 
@@ -34,7 +39,7 @@ export function disponer(m: ModeloSEM, previas: Posiciones = {}): Posiciones {
   const capa = new Map<string, number>()
   for (const l of orden) {
     let c = 0
-    for (const [dep, pred] of m.regresiones) if (dep === l && capa.has(pred)) c = Math.max(c, capa.get(pred)! + 1)
+    for (const [dep, pred] of flechas) if (dep === l && capa.has(pred)) c = Math.max(c, capa.get(pred)! + 1)
     capa.set(l, c)
   }
   const capas: string[][] = []

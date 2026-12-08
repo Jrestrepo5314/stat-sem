@@ -199,6 +199,7 @@ input[type="text"], input:not([type]), select, textarea { border: 1px solid var(
 .guia-propuesta { border: 1px solid #b9cfe0; background: var(--acento-suave); border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; }
 .guia-propuesta ul { margin: 4px 0 8px; padding-left: 18px; }
 .guia-tarjeta { border: 1px solid var(--linea); border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; }
+.guia-tarjeta.general { border-left: 4px solid var(--acento); background: #f7fafc; }
 .guia-tarjeta-cab { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
 .guia-tarjeta-cab label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--tenue); }
 .guia-tarjeta-cab input { font-size: 14px; font-weight: 600; color: var(--tinta); width: 210px; }

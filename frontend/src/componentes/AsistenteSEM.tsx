@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Variable } from '../tipos'
 import { causasDe, cierraCirculo, hipotesis, itemsDe, mediaciones, nombreValido, revisar, type Diagnostico, type Nivel } from '../sem/revision'
-import { modeloVacio, nombreLatenteLibre, proponerCadena, renombrarLatente, sinHuerfanas, type ModeloSEM } from '../sem/sintaxis'
+import { dimensionesDe, modeloVacio, nombreLatenteLibre, proponerCadena, renombrarLatente, sinHuerfanas, superiorDe, type ModeloSEM } from '../sem/sintaxis'
 
 const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
 const MEDIDA: Record<string, string> = { escala: 'escala (cantidad)', ordinal: 'ordinal (grados, como 1 a 5)', nominal: 'nominal (categorías)' }
@@ -62,7 +62,12 @@ interface Props {
  */
 export default function AsistenteSEM(p: Props) {
   const { modelo: m, variables } = p
-  const [paso, setPaso] = useState<1 | 2 | 3>(() => (m.latentes.length === 0 || m.latentes.some((l) => itemsDe(m, l).length < 2) ? 1 : m.regresiones.length ? 3 : 2))
+  // conceptos generales recién creados, que todavía no tienen dimensiones marcadas (el modelo aún no los distingue)
+  const [enObra, setEnObra] = useState<string[]>([])
+  const esGeneral = (l: string) => dimensionesDe(m, l).length > 0 || enObra.includes(l)
+  /** Un concepto está completo con dos preguntas o más; uno general, con dos dimensiones o más. */
+  const completo = (l: string) => (esGeneral(l) ? dimensionesDe(m, l).length : itemsDe(m, l).length) >= 2
+  const [paso, setPaso] = useState<1 | 2 | 3>(() => (m.latentes.length === 0 || m.latentes.some((l) => !completo(l)) ? 1 : m.regresiones.length ? 3 : 2))
   const [borrador, setBorrador] = useState<Record<string, string>>({})
   const [aviso, setAviso] = useState<string | null>(null)
   const [filtro, setFiltro] = useState<Record<string, string>>({})
@@ -85,6 +90,23 @@ export default function AsistenteSEM(p: Props) {
   const anadirConcepto = () => {
     const nombre = nombreLatenteLibre(m, 'Concepto')
     p.onModelo({ ...structuredClone(m), latentes: [...m.latentes, nombre] })
+  }
+  const anadirGeneral = () => {
+    const nombre = nombreLatenteLibre(m, 'General')
+    setEnObra((g) => [...g, nombre])
+    p.onModelo({ ...structuredClone(m), latentes: [...m.latentes, nombre] })
+  }
+  /** Marca o quita un concepto como dimensión de un concepto general. Una dimensión no conserva relaciones propias. */
+  const alternarDimension = (general: string, d: string) => {
+    const r = structuredClone(m)
+    if (r.cargas.some(([a, b]) => a === general && b === d)) r.cargas = r.cargas.filter(([a, b]) => !(a === general && b === d))
+    else {
+      r.cargas.push([general, d])
+      const antes = r.regresiones.length
+      r.regresiones = r.regresiones.filter(([dep, c]) => dep !== d && c !== d && !c.split(':').includes(d))
+      setAviso(antes !== r.regresiones.length ? `Se quitaron las relaciones de «${d}»: al ser una dimensión, se relaciona con los demás a través de «${general}».` : null)
+    }
+    p.onModelo(sinHuerfanas(r))
   }
   const quitarConcepto = (l: string) => {
     const r = structuredClone(m)
@@ -128,6 +150,7 @@ export default function AsistenteSEM(p: Props) {
       setAviso(`«${nuevo}» no sirve como nombre: ya lo usa otro concepto o una variable de los datos.`); return
     }
     setAviso(nuevo !== tecleado.trim() ? `El nombre quedó como «${nuevo}»: el modelo no admite espacios ni tildes.` : null)
+    setEnObra((g) => g.map((x) => (x === l ? nuevo : x)))
     p.onModelo(renombrarLatente(m, l, nuevo))
   }
   const usarPropuesta = () => { p.onModelo(structuredClone(p.propuesta)); setAviso(null) }
@@ -161,7 +184,11 @@ export default function AsistenteSEM(p: Props) {
   const errores = puntos.filter((x) => x.nivel === 'error').length
   const avisos = puntos.filter((x) => x.nivel === 'aviso').length
   const hs = hipotesis(m), meds = mediaciones(m)
-  const paso1Listo = m.latentes.length > 0 && m.latentes.every((l) => itemsDe(m, l).length >= 2)
+  const paso1Listo = m.latentes.length > 0 && m.latentes.every(completo)
+  const simples = m.latentes.filter((l) => !esGeneral(l))
+  // en el paso 2 las dimensiones no se ofrecen: se relacionan con los demás a través de su concepto general
+  const relacionables = m.latentes.filter((l) => !superiorDe(m, l))
+  const dimensiones = m.latentes.filter((l) => superiorDe(m, l))
   const vacio = m.latentes.length === 0
 
   const irA = (n: 1 | 2 | 3) => { setAviso(null); setPaso(n) }
@@ -195,7 +222,37 @@ export default function AsistenteSEM(p: Props) {
               <span className="tenue"> Después puede cambiar los nombres y las preguntas.</span>
             </div>
           )}
-          {m.latentes.map((l) => {
+          {m.latentes.filter(esGeneral).map((l) => {
+            const dims = dimensionesDe(m, l)
+            return (
+              <div key={l} className="guia-tarjeta general">
+                <div className="guia-tarjeta-cab">
+                  <label>Nombre del concepto general
+                    <input value={borrador[l] ?? l} spellCheck={false} aria-label={`Nombre del concepto ${l}`}
+                      onChange={(e) => setBorrador((b) => ({ ...b, [l]: e.target.value }))}
+                      onFocus={(e) => e.target.select()} onBlur={() => confirmarNombre(l)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+                  </label>
+                  <span className={`guia-cuenta ${dims.length >= 2 ? 'ok' : 'error'}`}>
+                    {dims.length} {dims.length === 1 ? 'dimensión' : 'dimensiones'}{dims.length >= 2 ? ' ✓' : ' · faltan'}
+                  </span>
+                  <button className="enlace" onClick={() => { setEnObra((g) => g.filter((x) => x !== l)); quitarConcepto(l) }} title="Quita el concepto general; sus dimensiones se conservan">Quitar</button>
+                </div>
+                <div className="tenue">Marque los conceptos que son <b>dimensiones</b> de «{l}» (dos o más). No lleva preguntas propias: se mide a través de las de sus dimensiones.</div>
+                <div className="guia-chips">
+                  {simples.map((x) => {
+                    const de = superiorDe(m, x)
+                    const ajena = de !== undefined && de !== l
+                    return (
+                      <label key={x} className={`chip ${dims.includes(x) ? 'marcada' : ''} ${ajena ? 'bloqueada' : ''}`} title={ajena ? `Ya es una dimensión de «${de}».` : `${x} es una dimensión de ${l}`}>
+                        <input type="checkbox" checked={dims.includes(x)} disabled={ajena} onChange={() => alternarDimension(l, x)} />{x}
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+          {simples.map((l) => {
             const items = itemsDe(m, l)
             const estado: Nivel = items.length >= 3 ? 'ok' : items.length === 2 ? 'aviso' : 'error'
             const f = sinTildes(filtro[l] ?? '').trim()
@@ -266,6 +323,7 @@ Respuestas: ${valores}` : ''}`}>
           {numericas.length === 0 && <div className="error-dialogo">Este conjunto de datos no tiene variables numéricas: un SEM las necesita.</div>}
           <div className="fila-asistente">
             <button onClick={anadirConcepto}>+ Añadir {m.latentes.length ? 'otro' : 'un'} concepto</button>
+            {simples.length >= 2 && <button onClick={anadirGeneral} title="Un concepto que resume a otros: por ejemplo, «actitud» agrupa a «clima» y «compromiso». En los libros, constructo de orden superior">+ Añadir un concepto general (agrupa otros conceptos)</button>}
             {!vacio && p.propuesta.latentes.length > 0 && <button className="enlace" onClick={() => { if (confirm('Se reemplazan los conceptos actuales por los detectados en los nombres de las variables. ¿Continuar?')) usarPropuesta() }}>Volver a la propuesta automática</button>}
           </div>
           <div className="guia-leyenda tenue">
@@ -280,14 +338,15 @@ Respuestas: ${valores}` : ''}`}>
             Aquí va su <b>teoría</b>: qué concepto explica a cuál. Cada relación que marque es una <b>hipótesis</b> que el modelo pondrá a prueba
             y una flecha en el diagrama de la derecha. Si todavía no tiene hipótesis, déjelo en blanco: el programa comprobará solo la medición.
           </p>
-          {m.latentes.length < 2 && <div className="guia-nota">Con un solo concepto no hay relaciones que proponer. Puede seguir al paso 3 y comprobar su medición.</div>}
-          {m.latentes.length >= 2 && m.latentes.map((l) => {
+          {relacionables.length < 2 && <div className="guia-nota">Con un solo concepto no hay relaciones que proponer. Puede seguir al paso 3 y comprobar su medición.</div>}
+          {dimensiones.length > 0 && <div className="guia-nota">{dimensiones.map((d) => `«${d}»`).join(', ')} no {dimensiones.length > 1 ? 'aparecen' : 'aparece'} aquí: una dimensión se relaciona con los demás a través de su concepto general.</div>}
+          {relacionables.length >= 2 && relacionables.map((l) => {
             const causas = causasDe(m, l)
             return (
               <div key={l} className="guia-tarjeta">
                 <div className="guia-pregunta">¿Qué influye en <b>«{l}»</b>?</div>
                 <div className="guia-chips">
-                  {m.latentes.filter((x) => x !== l).map((x) => {
+                  {relacionables.filter((x) => x !== l).map((x) => {
                     const marcada = causas.includes(x)
                     const circulo = !marcada && cierraCirculo(m, l, x)
                     return (
@@ -330,9 +389,9 @@ Respuestas: ${valores}` : ''}`}>
               </div>
             )
           })}
-          {m.latentes.length >= 2 && m.regresiones.length === 0 && (
+          {relacionables.length >= 2 && m.regresiones.length === 0 && (
             <div className="fila-asistente">
-              <button onClick={() => p.onModelo(proponerCadena(m))} title="El primero influye en el segundo, el segundo en el tercero…">Proponer una cadena: {m.latentes.join(' → ')}</button>
+              <button onClick={() => p.onModelo(proponerCadena(m))} title="El primero influye en el segundo, el segundo en el tercero…">Proponer una cadena: {relacionables.join(' → ')}</button>
             </div>
           )}
           {hs.length > 0 && (

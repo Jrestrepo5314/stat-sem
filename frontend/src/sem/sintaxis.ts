@@ -92,6 +92,14 @@ export function iguales(a: ModeloSEM, b: ModeloSEM): boolean {
   return clave(a) === clave(b)
 }
 
+/** Dimensiones de un constructo de orden superior: los constructos con los que se mide (G =~ F1 + F2). */
+export const dimensionesDe = (m: ModeloSEM, latente: string): string[] =>
+  m.cargas.filter(([l, i]) => l === latente && i !== latente && m.latentes.includes(i)).map(([, i]) => i)
+
+/** ¿Este constructo es una dimensión de otro? Devuelve el constructo de orden superior, si lo hay. */
+export const superiorDe = (m: ModeloSEM, latente: string): string | undefined =>
+  m.cargas.find(([l, i]) => i === latente && l !== latente && m.latentes.includes(l))?.[0]
+
 export function nombreLatenteLibre(m: ModeloSEM, base = 'F'): string {
   let k = 1
   while (m.latentes.includes(`${base}${k}`) || m.observadas.includes(`${base}${k}`)) k++
@@ -149,7 +157,9 @@ export function proponerMedicion(nombres: string[]): ModeloSEM {
 export function proponerCadena(m: ModeloSEM): ModeloSEM {
   const r = structuredClone(m)
   r.regresiones = []
-  for (let i = 1; i < r.latentes.length; i++) r.regresiones.push([r.latentes[i], r.latentes[i - 1]])
+  // una dimensión se relaciona con los demás a través de su constructo de orden superior
+  const eslabones = r.latentes.filter((l) => !superiorDe(r, l))
+  for (let i = 1; i < eslabones.length; i++) r.regresiones.push([eslabones[i], eslabones[i - 1]])
   return r
 }
 

@@ -76,7 +76,7 @@ def _correlaciones_implicadas(est: pd.DataFrame, nombres: list[str]) -> pd.DataF
         a, b, v = f["lval"], f["rval"], _f(f["Estimate"])
         if a not in pos or b not in pos or math.isnan(v):
             continue
-        if f["clase"] == "~":
+        if f["clase"] in ("~", "=~"):           # «=~» entre constructos: una dimensión que carga en su constructo de orden superior
             B[pos[a], pos[b]] = v
         elif f["clase"] == "~~":
             Psi[pos[a], pos[b]] = Psi[pos[b], pos[a]] = v
@@ -97,12 +97,15 @@ def bloques_medicion(modelo, est: pd.DataFrame, latentes: set[str], df: pd.DataF
     med = medicion(est, latentes, df)
     if not med:
         return []
+    superiores = {lat: [i for i in m["items"] if i in med] for lat, m in med.items() if any(i in med for i in m["items"])}
     filas = [[lat, len(m["items"]), m["alfa"], m["cr"], m["ave"], math.sqrt(m["ave"]) if m["ave"] == m["ave"] and m["ave"] >= 0 else None,
-              _juicio(m["alfa"], m["cr"], m["ave"], len(m["items"]))] for lat, m in med.items()]
+              _juicio(m["alfa"], m["cr"], m["ave"], len(m["items"])).replace("ítems", "dimensiones" if lat in superiores else "ítems")] for lat, m in med.items()]
     bloques = [tabla("Confiabilidad y validez convergente", ["Constructo", "Ítems", "Alfa de Cronbach", "Confiabilidad compuesta (CR)",
                                                               "Varianza media extraída (AVE)", "Raíz de la AVE", "Lectura"], filas,
                      notas=["Referencias habituales: alfa y CR ≥ 0.70; AVE ≥ 0.50; cargas estandarizadas ≥ 0.70 (aceptables desde 0.50).",
-                            "El alfa se calcula con los datos; la CR y la AVE, con las cargas estandarizadas del modelo estimado."])]
+                            "El alfa se calcula con los datos; la CR y la AVE, con las cargas estandarizadas del modelo estimado."]
+                     + (["Constructos de orden superior (" + ", ".join(superiores) + "): sus «ítems» son las dimensiones, y la CR y la AVE salen de las cargas "
+                         "de esas dimensiones. No tienen alfa porque no se miden con preguntas propias."] if superiores else []))]
     debiles = [(lat, i, c) for lat, m in med.items() for i, c in zip(m["items"], m["cargas"]) if not math.isnan(c) and abs(c) < 0.5]
     if debiles:
         bloques.append(texto("Cargas estandarizadas por debajo de 0.50: " + "; ".join(f"{i} en {lat} ({c:.2f})" for lat, i, c in debiles)
@@ -123,14 +126,17 @@ def bloques_medicion(modelo, est: pd.DataFrame, latentes: set[str], df: pd.DataF
                     else:
                         fila.append(float(R.loc[a, b]))
                         raices = [math.sqrt(med[x]["ave"]) for x in (a, b) if med[x]["ave"] == med[x]["ave"]]
-                        if raices and abs(R.loc[a, b]) >= min(raices):
+                        propia = b in superiores.get(a, []) or a in superiores.get(b, [])    # una dimensión con su propio constructo
+                        if raices and abs(R.loc[a, b]) >= min(raices) and not propia:
                             problemas.append(f"{a} y {b}")
                 filas_fl.append(fila)
             bloques.append(tabla("Validez discriminante (criterio de Fornell-Larcker)", cab, filas_fl,
                                  notas=["En la diagonal, la raíz cuadrada de la AVE; debajo, las correlaciones entre constructos. "
                                         "Hay validez discriminante cuando cada valor de la diagonal supera las correlaciones de su fila y de su columna.",
                                         ("No se cumple entre: " + "; ".join(problemas) + ". Esos constructos se parecen demasiado: revise si miden cosas distintas."
-                                         if problemas else "Se cumple para todos los pares de constructos.")]))
+                                         if problemas else "Se cumple para todos los pares de constructos.")]
+                                 + (["La correlación de un constructo de orden superior con sus propias dimensiones es alta por construcción y no se cuenta como problema."]
+                                    if superiores else [])))
     return bloques
 
 

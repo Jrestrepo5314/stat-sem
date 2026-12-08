@@ -1,13 +1,14 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 
-// Cuatro conectores por nodo; en modo "loose" cualquiera sirve de origen o destino.
+// Cuatro lados por nodo, cada uno con conector de salida y de llegada: React Flow busca el conector de origen de una
+// flecha solo entre los de salida, así que con uno por lado no se dibujaban las flechas hacia la izquierda o hacia arriba
+// (por ejemplo, la de un constructo de orden superior hacia una dimensión situada a su izquierda).
+const LADOS = [['t', Position.Top], ['b', Position.Bottom], ['l', Position.Left], ['r', Position.Right]] as const
 function Conectores() {
   return (
     <>
-      <Handle id="t" type="target" position={Position.Top} className="conector" />
-      <Handle id="b" type="source" position={Position.Bottom} className="conector" />
-      <Handle id="l" type="target" position={Position.Left} className="conector" />
-      <Handle id="r" type="source" position={Position.Right} className="conector" />
+      {LADOS.map(([id, lado]) => <Handle key={`${id}d`} id={id} type="target" position={lado} className="conector" />)}
+      {LADOS.map(([id, lado]) => <Handle key={`${id}o`} id={id} type="source" position={lado} className="conector" />)}
     </>
   )
 }

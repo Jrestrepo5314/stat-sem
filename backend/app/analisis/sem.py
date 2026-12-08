@@ -162,6 +162,9 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
 
         def armar_pls(mg):
             esp = pls.leer_sintaxis(sintaxis.strip())
+            if esp.superiores:
+                raise mg.ErrorGrupos("Con constructos de orden superior la comparación entre grupos en PLS-SEM todavía no está disponible: "
+                                     "compare los grupos con el modelo de las dimensiones, sin el constructo de orden superior.")
             grupos = mg.separar(ds, grupo, esp.indicadores_base)
             return grupos, mg.bloques_pls(grupos, esp, max(0, min(int(replicas or 0), pls.MAX_REPLICAS)))
         return _con_grupos(salida, grupo, armar_pls)
@@ -198,7 +201,8 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(f"La estimación falló: {e}", "error")])
 
     est = _nombres_visibles(modelo.inspect(std_est=True))
-    est["clase"] = [_clase(f, latentes) for _, f in est.iterrows()]
+    dimensiones = _dimensiones(sintaxis, latentes)
+    est["clase"] = [_clase(f, latentes, dimensiones) for _, f in est.iterrows()]
     bloques = []
     for clase, titulo in OPERADORES.items():
         sub = est[est["clase"] == clase]
@@ -262,6 +266,7 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         grupos = mg.separar(ds, grupo, observadas)
         cargas = est[est["clase"] == "=~"]
         medicion = {lat: [i for i in cargas.loc[cargas["rval"] == lat, "lval"] if i not in latentes] for lat in dict.fromkeys(cargas["rval"])}
+        medicion = {lat: items for lat, items in medicion.items() if items}     # un constructo de orden superior no tiene preguntas propias
         return grupos, (mg.bloques_invarianza_cb(grupos, medicion)
                         + mg.bloques_rutas_cb(grupos, sintaxis, obj, lambda d: _con_productos(d, productos)))
     return _con_grupos(salida, grupo, armar_cb)
@@ -274,11 +279,27 @@ def _float(x):
         return float("nan")
 
 
-def _clase(fila, latentes: set[str]) -> str:
+def _dimensiones(sintaxis: str, latentes: set[str]) -> set[tuple[str, str]]:
+    """Orden superior: los pares (dimensión, constructo superior) de las líneas `G =~ F1 + F2` en las que F1 y F2 son
+    constructos. semopy las devuelve igual que una regresión F1 ~ G; hay que saber cuáles se declararon como medición."""
+    pares = set()
+    for linea in sintaxis.splitlines():
+        linea = linea.split("#")[0]
+        if "=~" not in linea:
+            continue
+        izq, der = linea.split("=~", 1)
+        for termino in der.split("+"):
+            termino = termino.split("*", 1)[-1].strip()
+            if termino in latentes and termino != izq.strip():
+                pares.add((termino, izq.strip()))
+    return pares
+
+
+def _clase(fila, latentes: set[str], dimensiones: set[tuple[str, str]] = frozenset()) -> str:
     """semopy usa '~' tanto para cargas (indicador ~ latente) como para regresiones."""
     if fila["op"] == "~~":
         return "~~"
-    if fila["op"] == "~" and fila["rval"] in latentes and fila["lval"] not in latentes:
+    if fila["op"] == "~" and fila["rval"] in latentes and (fila["lval"] not in latentes or (fila["lval"], fila["rval"]) in dimensiones):
         return "=~"
     return "~"
 

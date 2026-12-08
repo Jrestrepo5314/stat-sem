@@ -16,7 +16,12 @@ import { TIPOS_NODO } from './NodosSEM'
 import { TIPOS_ARISTA } from './AristasSEM'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from '../pantallaCompleta'
 
-type Herramienta = 'mover' | 'flecha' | 'covarianza'
+/** Al añadir o quitar una dimensión de un constructo de orden superior cambian las columnas del diagrama: se acomoda de
+ *  nuevo entero, porque conservar los sitios anteriores dejaba el constructo general encima de otro. */
+const dimensiones = (m: ModeloSEM) => m.cargas.filter(([, i]) => m.latentes.includes(i)).map((p) => p.join('>')).sort().join()
+const acomodar = (m: ModeloSEM, previo: ModeloSEM, pos: Posiciones) => disponer(m, dimensiones(m) === dimensiones(previo) ? pos : {})
+
+type Herramienta = 'mover' | 'flecha' | 'covarianza' | 'dimension'
 const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
 
 interface Props {
@@ -76,10 +81,12 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
   const aristas = useMemo<Edge[]>(() => aristasDeModelo(modelo, pos, etiquetas), [modelo, pos, etiquetas])
   useEffect(() => { onCambio(texto, pos) }, [texto, pos, onCambio])
 
+  const modeloVigente = useRef(modelo)      // el modelo que hay en el lienzo, para los manejadores que no se recrean
+  modeloVigente.current = modelo
   /** Cambios que nacen en el lienzo: se reescribe la sintaxis. */
   const cambiarModelo = useCallback((m: ModeloSEM, nuevasPos?: Posiciones) => {
     setModelo(m)
-    setPos((p) => disponer(m, nuevasPos ?? p))
+    setPos((p) => acomodar(m, modeloVigente.current, nuevasPos ?? p))
     setTexto(generar(m))
     setErroresSintaxis([])
   }, [])
@@ -91,7 +98,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
     temporizador.current = window.setTimeout(() => {
       const { modelo: m, errores } = analizar(s)
       setErroresSintaxis(errores)
-      if (!iguales(m, modelo)) { setModelo(m); setPos((p) => disponer(m, p)) }
+      if (!iguales(m, modelo)) { setModelo(m); setPos((p) => acomodar(m, modeloVigente.current, p)) }
     }, 350)
   }
 
@@ -112,8 +119,10 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
     const existe = (lista: [string, string][], par: [string, string]) => lista.some(([a, b]) => a === par[0] && b === par[1])
     if (herramienta === 'covarianza') {
       if (!existe(m.covarianzas, [c.source, c.target]) && !existe(m.covarianzas, [c.target, c.source])) m.covarianzas.push([c.source, c.target])
-    } else if (esLat(c.source) && !esLat(c.target)) {
-      if (!existe(m.cargas, [c.source, c.target])) m.cargas.push([c.source, c.target])
+    } else if (herramienta === 'dimension' && !(esLat(c.source) && esLat(c.target))) {
+      setError('Una dimensión se dibuja entre dos constructos: arrastre desde el constructo general hasta el que lo compone.'); return
+    } else if (esLat(c.source) && (!esLat(c.target) || herramienta === 'dimension')) {
+      if (!existe(m.cargas, [c.source, c.target]) && !existe(m.cargas, [c.target, c.source])) m.cargas.push([c.source, c.target])
     } else if (!existe(m.regresiones, [c.target, c.source])) {
       m.regresiones.push([c.target, c.source])
     }
@@ -210,7 +219,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
     // lo que se esté tecleando en la sintaxis entra al modelo antes de cambiar de vista
     if (temporizador.current) { window.clearTimeout(temporizador.current); temporizador.current = null }
     const { modelo: mm } = analizar(texto)
-    if (texto.trim() && !iguales(mm, modelo)) { setModelo(mm); setPos((q) => disponer(mm, q)) }
+    if (texto.trim() && !iguales(mm, modelo)) { setModelo(mm); setPos((q) => acomodar(mm, modeloVigente.current, q)) }
     setModo('guiado')
   }
   const lienzo = () => ref.current?.querySelector('.react-flow') as HTMLElement
@@ -233,6 +242,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
             <button className={herramienta === 'mover' ? 'activa' : ''} onClick={() => setHerramienta('mover')} title="Solo mover nodos">Mover</button>
             <button className={herramienta === 'flecha' ? 'activa' : ''} onClick={() => setHerramienta('flecha')} title="Arrastre de un nodo a otro: latente→indicador crea una carga; en otro caso una regresión">→ Carga / regresión</button>
             <button className={herramienta === 'covarianza' ? 'activa' : ''} onClick={() => setHerramienta('covarianza')} title="Arrastre de un nodo a otro">↔ Covarianza</button>
+            <button className={herramienta === 'dimension' ? 'activa' : ''} onClick={() => setHerramienta('dimension')} title="Constructo de orden superior: arrastre desde el constructo general hasta cada constructo que lo compone">◇ Dimensión</button>
             <span className="sep" />
             <button onClick={anadirLatente}>+ Constructo latente</button>
             </>}
@@ -322,6 +332,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
                 <table className="tabla-operadores">
                   <tbody>
                     <tr><td><code>=~</code></td><td>«se mide con»: <code>FU =~ fu1 + fu2 + fu3</code></td></tr>
+                    <tr><td><code>=~</code></td><td>entre constructos, «agrupa a» (orden superior): <code>G =~ FU + UP</code></td></tr>
                     <tr><td><code>~</code></td><td>«es explicado por»: <code>IA ~ UP + FU</code></td></tr>
                     <tr><td><code>~~</code></td><td>«covaría con»: <code>fu1 ~~ fu2</code></td></tr>
                     <tr><td><code>:</code></td><td>«depende de» (moderación): <code>IA ~ FU + UP + FU:UP</code>. Entre constructos, solo con PLS-SEM</td></tr>

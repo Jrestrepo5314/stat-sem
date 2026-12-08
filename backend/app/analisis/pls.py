@@ -41,6 +41,19 @@ class Especificacion:
     rutas: dict[str, list[str]]                 # explicado -> predictores
     avisos: list[str] = field(default_factory=list)
     interacciones: dict[str, tuple[str, str]] = field(default_factory=dict)   # "X:M" -> (X, M): M modera el efecto de X
+    # Orden superior: el constructo -> sus dimensiones. Aquí el «bloque» del constructo superior son los nombres de
+    # sus dimensiones (sus puntajes hacen de indicadores) y las dimensiones ya no figuran entre los constructos.
+    superiores: dict[str, list[str]] = field(default_factory=dict)
+    etapa1: "Especificacion | None" = None      # el modelo de la primera etapa, con las dimensiones en lugar del superior
+
+    @property
+    def dimensiones(self) -> set[str]:
+        return {d for ds in self.superiores.values() for d in ds}
+
+    @property
+    def columnas_datos(self) -> list[str]:
+        """Las variables que se leen de los datos."""
+        return self.etapa1.indicadores if self.etapa1 else self.indicadores_base
 
     @property
     def indicadores(self) -> list[str]:
@@ -119,6 +132,7 @@ def leer_sintaxis(sintaxis: str) -> Especificacion:
             if faltan:
                 raise ErrorModelo(f"Para estimar la interacción {t} sobre {dep}, {' y '.join(faltan)} también debe"
                                   f"{'n' if len(faltan) > 1 else ''} ir como predictor{'es' if len(faltan) > 1 else ''}: {dep} ~ {partes[0]} + {partes[1]} + {t}")
+    superiores = _superiores(bloques, rutas, interacciones)
     # una observada que entra en una regresión es un constructo de un solo indicador
     for nombre in [n for dep, preds in rutas.items() for n in (dep, *preds)] + [x for par in interacciones.values() for x in par]:
         if nombre not in bloques:
@@ -131,17 +145,63 @@ def leer_sintaxis(sintaxis: str) -> Especificacion:
             raise ErrorModelo(f"El constructo {c} no puede ser indicador de sí mismo.")
     usados: dict[str, str] = {}
     for c, inds in bloques.items():
+        if c in superiores:
+            continue
         for i in inds:
-            if i in bloques and i != c:
-                raise ErrorModelo(f"{i} es un constructo y no puede ser indicador de {c}: los modelos de orden superior aún no están disponibles en PLS.")
             if i in usados:
                 raise ErrorModelo(f"El indicador {i} está en dos constructos ({usados[i]} y {c}); en PLS-SEM cada indicador pertenece a uno solo.")
             usados[i] = c
     for dep, preds in rutas.items():
         if dep in preds:
             raise ErrorModelo(f"{dep} no puede explicarse a sí mismo.")
-    orden = _orden_causal(list(bloques), rutas)
-    return Especificacion(orden, bloques, modo, rutas, avisos, interacciones)
+    if not superiores:
+        return Especificacion(_orden_causal(list(bloques), rutas), bloques, modo, rutas, avisos, interacciones)
+    # Dos etapas (enfoque disjunto; es el two_stage de seminr). Primera: el constructo superior se sustituye por sus
+    # dimensiones, que reciben sus flechas. Segunda: los puntajes de las dimensiones son los indicadores del superior.
+    dims = {d for ds in superiores.values() for d in ds}
+    fuera = set(superiores) | set(interacciones)
+    rutas1: dict[str, list[str]] = {}
+    for dep, preds in rutas.items():
+        for d in superiores.get(dep, [dep]):
+            for x in preds:
+                for q in superiores.get(x, [x]):
+                    if q not in interacciones and q not in rutas1.setdefault(d, []):
+                        rutas1[d].append(q)
+    rutas1 = {d: ps for d, ps in rutas1.items() if ps}
+    b1 = {c: v for c, v in bloques.items() if c not in fuera}
+    etapa1 = Especificacion(_orden_causal(list(b1), rutas1), b1, {c: modo[c] for c in b1}, rutas1)
+    b2 = {c: v for c, v in bloques.items() if c not in dims}
+    return Especificacion(_orden_causal(list(b2), rutas), b2, {c: modo[c] for c in b2}, rutas, avisos, interacciones, superiores, etapa1)
+
+
+def _superiores(bloques: dict[str, list[str]], rutas: dict[str, list[str]], interacciones: dict[str, tuple[str, str]]) -> dict[str, list[str]]:
+    """Constructos de orden superior: los que se miden con otros constructos (G =~ F1 + F2) y no con preguntas."""
+    superiores = {}
+    for c, inds in bloques.items():
+        hechos = [i for i in inds if i in bloques and i != c]
+        if not hechos:
+            continue
+        if len(hechos) < len(inds):
+            sueltos = [i for i in inds if i not in hechos]
+            raise ErrorModelo(f"{c} mezcla constructos ({', '.join(hechos)}) con preguntas ({', '.join(sueltos)}). Un constructo de orden superior "
+                              f"se mide solo con sus dimensiones: forme otra dimensión con esas preguntas o quítelas.")
+        if len(inds) < 2:
+            raise ErrorModelo(f"{c} tiene una sola dimensión ({inds[0]}): un constructo de orden superior necesita al menos dos.")
+        superiores[c] = list(inds)
+    dueno: dict[str, str] = {}
+    for c, ds in superiores.items():
+        for d in ds:
+            if d in superiores:
+                raise ErrorModelo(f"{d} es a la vez dimensión de {c} y constructo de orden superior: solo se admiten dos niveles.")
+            if d in dueno:
+                raise ErrorModelo(f"{d} es dimensión de dos constructos ({dueno[d]} y {c}); cada dimensión pertenece a uno solo.")
+            dueno[d] = c
+    en_rutas = set(rutas) | {x for ps in rutas.values() for x in ps} | {x for par in interacciones.values() for x in par}
+    for d, c in dueno.items():
+        if d in en_rutas:
+            raise ErrorModelo(f"{d} es una dimensión de {c} y no puede tener flechas propias: las relaciones con otros constructos van por {c}. "
+                              f"Si quiere estudiar {d} por separado, quítela de {c}.")
+    return superiores
 
 
 def _orden_causal(nombres: list[str], rutas: dict[str, list[str]]) -> list[str]:
@@ -311,9 +371,34 @@ class Estimador:
         self.motor = Motor(esp)
         self.previo = Motor(esp.sin_interacciones()) if esp.interacciones else None
         self.columnas = {nombre: i for i, nombre in enumerate(esp.indicadores_base)}
+        # orden superior: antes se estima el modelo con las dimensiones y sus puntajes pasan a ser indicadores
+        self.dimensiones = Motor(esp.etapa1) if esp.etapa1 else None
+        self.datos = {nombre: i for i, nombre in enumerate(esp.columnas_datos)}
 
     def resolver(self, X: np.ndarray) -> dict:
-        """X: casos × indicadores_base. Devuelve el resultado del motor más la matriz R usada."""
+        """X: casos × columnas_datos. Devuelve el resultado del motor más la matriz R usada (y, con orden superior,
+        el resultado de la primera etapa en «etapa1»)."""
+        if self.dimensiones is None:
+            return self._resolver(X)
+        m1, dims = self.dimensiones, self.esp.dimensiones
+        X1 = X[:, [self.datos[i] for i in m1.esp.indicadores]]
+        R1 = np.corrcoef(X1, rowvar=False)
+        res1 = m1.resolver(R1)
+        res1["R"] = R1
+        puntajes = ((X1 - X1.mean(0)) / X1.std(0)) @ res1["W"]
+        X2 = np.column_stack([puntajes[:, m1.pos[i]] if i in dims else X[:, self.datos[i]]
+                              for i in self.esp.indicadores_base])
+        res = self._resolver(X2)
+        res["etapa1"] = res1
+        return res
+
+    def vector(self, res: dict) -> np.ndarray:
+        """Lo que se remuestrea: los estadísticos del modelo y, con orden superior, también los de la primera etapa."""
+        v = self.motor.vector(res)
+        return np.concatenate([v, self.dimensiones.vector(res["etapa1"])]) if self.dimensiones else v
+
+    def _resolver(self, X: np.ndarray) -> dict:
+        """X: casos × indicadores_base."""
         esp = self.esp
         if self.previo is None:
             R = np.corrcoef(X, rowvar=False)
@@ -362,7 +447,7 @@ def remuestrear(est: "Estimador", X: np.ndarray, replicas: int, semilla: int = 2
                 res = est.resolver(Xb)
             if not np.isfinite(res["R"]).all():
                 continue
-            v = motor.vector(res)
+            v = est.vector(res)
         except (np.linalg.LinAlgError, ErrorModelo):
             continue
         if np.isfinite(v[: 2 * motor.p]).all():
@@ -512,6 +597,9 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
         esp = leer_sintaxis(sintaxis)
     except ErrorModelo as e:
         return _error(str(e))
+    if len(esp.constructos) < 2 and esp.superiores:
+        return _error(f"Falta conectar {esp.constructos[0]} con al menos otro constructo (por ejemplo, resultado ~ {esp.constructos[0]}): "
+                      "en PLS-SEM un constructo de orden superior se estima apoyándose en los que explica o en los que lo explican.")
     if len(esp.constructos) < 2:
         return _error("PLS-SEM necesita al menos dos constructos: cada uno se estima apoyándose en los que tiene conectados.")
     if esp.rutas:
@@ -519,7 +607,7 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
         if sueltos:
             return _error("Constructos sin ninguna flecha hacia otro o desde otro: " + ", ".join(sueltos)
                           + ". En PLS-SEM cada constructo debe estar conectado; añada la ruta o quítelo del modelo.")
-    indicadores = esp.indicadores_base
+    indicadores = esp.columnas_datos
     faltan = [v for v in indicadores if v not in ds.df.columns]
     if faltan:
         return _error(f"Variables observadas que no están en los datos: {', '.join(faltan)}")
@@ -548,13 +636,18 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     except (TypeError, ValueError):
         replicas = 1000
     replicas = max(0, min(replicas, MAX_REPLICAS))
-    inf = None
+    inf = inf1 = None
     utiles = 0
+    m1, res1 = est.dimensiones, res.get("etapa1")
     if replicas:
         M, utiles = remuestrear(est, X, replicas)
         if utiles >= 30:
-            rep = motor.partes(M)
-            inf = {k: _inferencia(v, rep[k]) for k, v in motor.partes(motor.vector(res)).items()}
+            v = motor.vector(res)
+            rep = motor.partes(M[:, :v.size])
+            inf = {k: _inferencia(x, rep[k]) for k, x in motor.partes(v).items()}
+            if m1:
+                rep1 = m1.partes(M[:, v.size:])
+                inf1 = {k: _inferencia(x, rep1[k]) for k, x in m1.partes(m1.vector(res1)).items()}
 
     bloques: list = []
     resumen = (f"Estimación por mínimos cuadrados parciales (PLS-SEM) con {n} casos completos"
@@ -574,21 +667,30 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     if n < 10 * max((len(motor.pred[k]) for k in range(motor.K)), default=1):
         bloques.append(texto("La muestra es pequeña para este modelo: una guía habitual pide al menos diez casos por cada flecha que llega al constructo más explicado.", "aviso"))
 
+    if m1:
+        partes = "; ".join(f"{c} ({'formativo' if esp.modo[c] == 'B' else 'reflectivo'}) con las dimensiones {', '.join(ds_)}" for c, ds_ in esp.superiores.items())
+        bloques.append(texto(f"Constructos de orden superior: {partes}. Se estiman en dos etapas: en la primera cada dimensión se mide con sus preguntas "
+                             "y recibe las flechas del constructo superior; en la segunda, los puntajes de las dimensiones hacen de indicadores del constructo superior."))
+        bloques += _bloques_medicion(m1, res1["R"], res1, inf1, solo=esp.dimensiones)
     bloques += _bloques_medicion(motor, R, res, inf)
     if esp.rutas:
         bloques += _bloques_estructura(motor, R, res, inf, n)
-    bloques.append(_grafo(motor, res, inf))
+    bloques.append(_grafo(motor, res, inf, m1, res1, inf1))
     return Salida(titulo=TITULO, procedimiento="sem", bloques=bloques)
 
 
-def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) -> list:
+def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None, solo: set[str] | None = None) -> list:
+    """Con «solo» (las dimensiones de un constructo de orden superior) se informa la primera etapa: únicamente esas
+    dimensiones, y su validez discriminante entre sí y frente a los demás constructos."""
     esp = motor.esp
     bloques = []
+    de = " de las dimensiones (primera etapa)" if solo else ""
+    sup = esp.superiores
     # --- cargas y pesos
     filas, debiles, colineales = [], [], []
     for k, c in enumerate(esp.constructos):
         s = motor.cortes[k]
-        if esp.modo[c] == "U":
+        if esp.modo[c] == "U" or (solo and c not in solo):
             continue
         vif = _vif(R[s, s])
         for j, ind in enumerate(esp.bloques[c]):
@@ -611,7 +713,9 @@ def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) 
         if inf:
             cab += ["Error típ.", "t", "Sig.", "IC 95 %"]
             notas.append("Error típico, t, significación e intervalo: de la carga en los constructos reflectivos y del peso en los formativos.")
-        bloques.append(tabla("Modelo de medición (cargas y pesos)", cab, filas, notas=notas))
+        if sup:
+            notas.append("En " + ", ".join(sup) + " los indicadores son sus dimensiones: la carga o el peso dice cuánto representa cada dimensión al constructo de orden superior.")
+        bloques.append(tabla("Modelo de medición" + (de if solo else " (cargas y pesos)"), cab, filas, notas=notas))
     if debiles:
         bloques.append(texto("Cargas por debajo de 0.708: " + "; ".join(debiles) + ". Si la confiabilidad compuesta o la AVE del constructo quedan cortas, "
                              "considere retirar esas preguntas (por debajo de 0.40 se retiran siempre).", "aviso"))
@@ -619,21 +723,26 @@ def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) 
         bloques.append(texto("Indicadores formativos con VIF de 5 o más: " + "; ".join(colineales) + ". Miden casi lo mismo que otros del bloque y sus pesos no son fiables.", "aviso"))
 
     # --- confiabilidad y validez convergente
-    fiab = _fiabilidad(motor, R, res)
+    fiab = {c: f for c, f in _fiabilidad(motor, R, res).items() if not solo or c in solo}
     if fiab:
-        filas = [[c, len(esp.bloques[c]), f["alfa"], f["rho_a"], f["cr"], f["ave"], _lectura_fiab(f, len(esp.bloques[c]))] for c, f in fiab.items()]
+        filas = [[c, len(esp.bloques[c]), f["alfa"], f["rho_a"], f["cr"], f["ave"],
+                  _lectura_fiab(f, len(esp.bloques[c])).replace("ítems", "dimensiones" if c in sup else "ítems")] for c, f in fiab.items()]
         notas = ["Referencias habituales: alfa, rho_A y CR entre 0.70 y 0.95; AVE de 0.50 o más.",
                  "rho_A (Dijkstra-Henseler) es la medida de confiabilidad más ajustada en PLS: suele quedar entre el alfa (que se queda corto) y la CR (que se pasa)."]
-        otros = [c for c in esp.constructos if c not in fiab]
+        otros = [c for c in esp.constructos if c not in fiab and not solo]
+        if sup:
+            notas.append("En un constructo de orden superior los «ítems» son sus dimensiones.")
         if otros:
             notas.append("No aplica a los constructos formativos ni a los de un solo indicador: " + ", ".join(otros) + ".")
-        bloques.append(tabla("Confiabilidad y validez convergente", ["Constructo", "Ítems", "Alfa de Cronbach", "rho_A", "Confiabilidad compuesta (CR)",
+        bloques.append(tabla("Confiabilidad y validez convergente" + de, ["Constructo", "Ítems", "Alfa de Cronbach", "rho_A", "Confiabilidad compuesta (CR)",
                                                                       "Varianza media extraída (AVE)", "Lectura"], filas, notas=notas))
 
     # --- validez discriminante
-    if motor.pares_htmt:
+    pares = [(i, a, b) for i, (a, b) in enumerate(motor.pares_htmt)
+             if not solo or esp.constructos[a] in solo or esp.constructos[b] in solo]
+    if pares:
         filas, problemas = [], []
-        for i, (a, b) in enumerate(motor.pares_htmt):
+        for i, a, b in pares:
             v = res["htmt"][i]
             fila = [f"{esp.constructos[a]} ↔ {esp.constructos[b]}", v]
             malo = v >= 0.90
@@ -650,7 +759,12 @@ def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) 
                  "(0.90 si los conceptos son cercanos)" + (" y cuando el intervalo no llega a 1." if inf else "."),
                  ("Sin validez discriminante entre: " + "; ".join(problemas) + ". Revise si esos constructos miden cosas distintas."
                   if problemas else "Todos los pares cumplen.")]
-        bloques.append(tabla("Validez discriminante (HTMT)", cab, filas, notas=notas))
+        if solo:
+            notas.append("Dos dimensiones del mismo constructo de orden superior pueden parecerse bastante sin que sea un problema: miden facetas de lo mismo. "
+                         "Lo que importa es que cada una se distinga de los demás constructos.")
+        bloques.append(tabla("Validez discriminante" + (de if solo else " (HTMT)"), cab, filas, notas=notas))
+    if solo:
+        return bloques
     if motor.K >= 2 and fiab:
         cab = ["Constructo"] + [_rotulo(c) for c in esp.constructos]
         filas, problemas = [], []
@@ -768,9 +882,10 @@ def _ruta_sig(motor: Motor, inf: dict, d: int, x: int) -> bool:
     return not (inf["rutas"]["inf"][i] <= 0 <= inf["rutas"]["sup"][i])
 
 
-def _grafo(motor: Motor, res: dict, inf: dict | None) -> BloqueGrafo:
+def _grafo(motor: Motor, res: dict, inf: dict | None, m1: Motor | None = None, res1: dict | None = None, inf1: dict | None = None) -> BloqueGrafo:
     esp = motor.esp
     nodos, aristas = [], []
+    dims = esp.dimensiones
     for k, c in enumerate(esp.constructos):
         if esp.bloques[c] == [c]:                          # una observada que entra directo en las rutas
             nodos.append({"id": c, "tipo": "observada"})
@@ -780,10 +895,19 @@ def _grafo(motor: Motor, res: dict, inf: dict | None) -> BloqueGrafo:
         clave = "pesos" if formativo else "cargas"
         for j, ind in enumerate(esp.bloques[c]):
             i = motor.cortes[k].start + j
-            nodos.append({"id": ind, "tipo": "observada"})
+            nodos.append({"id": ind, "tipo": "latente" if ind in dims else "observada"})
             valor = res["W"][i, k] if formativo else res["cruzadas"][i, k]
             aristas.append({"id": f"c{i}", "origen": c, "destino": ind, "tipo": "carga", "valor": r(float(valor), 3),
                             "p": r(float(inf[clave]["p"][i]), 3) if inf else None})
+            if ind in dims:                                # la dimensión con sus preguntas, de la primera etapa
+                q = m1.pos[ind]
+                formativa = m1.esp.modo[ind] == "B"
+                for j1, item in enumerate(m1.esp.bloques[ind]):
+                    i1 = m1.cortes[q].start + j1
+                    nodos.append({"id": item, "tipo": "observada"})
+                    valor = res1["W"][i1, q] if formativa else res1["cruzadas"][i1, q]
+                    aristas.append({"id": f"d{i1}", "origen": ind, "destino": item, "tipo": "carga", "valor": r(float(valor), 3),
+                                    "p": r(float(inf1["pesos" if formativa else "cargas"]["p"][i1]), 3) if inf1 else None})
     for i, (d, x) in enumerate(motor.pares_ruta):
         aristas.append({"id": f"r{i}", "origen": esp.constructos[x], "destino": esp.constructos[d], "tipo": "regresion",
                         "valor": r(float(res["B"][d, x]), 3), "p": r(float(inf["rutas"]["p"][i]), 3) if inf else None})
