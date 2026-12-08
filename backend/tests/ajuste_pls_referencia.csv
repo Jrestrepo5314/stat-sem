@@ -1,0 +1,13 @@
+"modelo","caso","que","valor"
+"parcial","saturado","srmr",0.0273353474361375
+"parcial","saturado","d_uls",0.0336249548754457
+"parcial","estimado","srmr",0.0273353474361375
+"parcial","estimado","d_uls",0.0336249548754457
+"total","saturado","srmr",0.0276540086588033
+"total","saturado","d_uls",0.0344134887705525
+"total","estimado","srmr",0.0385270530881705
+"total","estimado","d_uls",0.0667950218846417
+"cuatro","saturado","srmr",0.0291401434093531
+"cuatro","saturado","d_uls",0.0467031376854716
+"cuatro","estimado","srmr",0.073604475521952
+"cuatro","estimado","d_uls",0.29796903492739

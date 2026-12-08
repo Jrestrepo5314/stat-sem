@@ -678,7 +678,7 @@ def _i_mod(r):
     r2 = T(s, "R cuadrado").filas[0]
     return [
         "Por qué PLS-SEM: la interacción entre dos constructos (capacitación × autonomía) no se puede estimar con el método de covarianzas de la app; con PLS-SEM se estima en dos etapas. "
-        "PLS-SEM no da índices de ajuste global (CFI, RMSEA): la significación de cada coeficiente sale del remuestreo (bootstrapping).",
+        "PLS-SEM no da CFI ni RMSEA; su índice de ajuste es el SRMR, que la app no calcula cuando el modelo tiene moderación (lo avisa en los resultados). La significación de cada coeficiente sale del remuestreo (bootstrapping).",
         f"Medición: las nueve cargas van de {n(min(f[3] for f in car), 3)} a {n(max(f[3] for f in car), 3)} (se pide 0.708 o más). La confiabilidad compuesta va de {n(min(f[4] for f in cal), 3)} a {n(max(f[4] for f in cal), 3)} "
         f"y la AVE de {n(min(f[5] for f in cal), 3)} a {n(max(f[5] for f in cal), 3)}: confiabilidad y validez convergente adecuadas. El HTMT más alto es {n(max(f[1] for f in ht), 3)}, lejos de 0.85: los tres constructos se distinguen.",
         f"Efectos principales: con la autonomía en su media, la capacitación mejora el desempeño (β = {n(cap[1], 3)}, IC 95 % {cap[5]}); la autonomía también (β = {n(aut[1], 3)}, IC 95 % {aut[5]}).",

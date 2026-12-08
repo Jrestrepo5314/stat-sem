@@ -687,6 +687,7 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     bloques += _bloques_medicion(motor, R, res, inf)
     if esp.rutas:
         bloques += _bloques_estructura(motor, R, res, inf, n)
+    bloques += _bloque_ajuste(motor, res, m1)
     if prediccion:
         from . import pls_prediccion
         bloques += pls_prediccion.bloques_extra(ds, esp, motor, res, X)
@@ -890,6 +891,65 @@ def _bloques_estructura(motor: Motor, R: np.ndarray, res: dict, inf: dict | None
         bloques.append(tabla("Efectos totales", ["Relación", "Directo", "Indirecto", "Total"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else []), filas,
                              notas=["Total = directo + suma de todos los indirectos." + (" El error típico, la prueba y el intervalo son los del efecto total." if inf else "")]))
     return bloques
+
+
+def correlaciones_implicadas(motor: Motor, res: dict, saturado: bool) -> np.ndarray:
+    """Correlaciones entre los indicadores que el modelo reproduce (modelo de compuestos, como en cSEM): dentro de
+    cada constructo, las observadas; entre dos constructos, carga × correlación entre constructos × carga. En el
+    modelo saturado esa correlación es la observada; en el estimado, la que se deduce de las flechas dibujadas."""
+    K, C, B = motor.K, res["C"], res["B"]
+    if saturado:
+        Ci = C
+    else:
+        Ci = np.eye(K)
+        for k in range(K):                      # los constructos vienen en orden causal
+            P = motor.pred[k]
+            for j in range(k):
+                Q = motor.pred[j]
+                Ci[k, j] = Ci[j, k] = (B[k, P] @ Ci[P, j]) if P else (B[j, Q] @ Ci[Q, k]) if Q else C[k, j]
+    L = res["cruzadas"]
+    S = res["R"].copy()
+    for a, sa in enumerate(motor.cortes):
+        for b, sb in enumerate(motor.cortes):
+            if a != b:
+                S[sa, sb] = np.outer(L[sa, a], L[sb, b]) * Ci[a, b]
+    return S
+
+
+def ajuste_global(motor: Motor, res: dict) -> dict[str, dict[str, float]]:
+    """SRMR y d_ULS del modelo saturado y del estimado (Henseler et al., 2014; Dijkstra y Henseler, 2015)."""
+    R = res["R"]
+    tri = np.tril_indices(len(R))
+    salida = {}
+    for caso in ("saturado", "estimado"):
+        D = R - correlaciones_implicadas(motor, res, caso == "saturado")
+        salida[caso] = {"srmr": float(np.sqrt((D[tri] ** 2).mean())), "d_uls": float(0.5 * (D ** 2).sum())}
+    return salida
+
+
+def _lectura_srmr(v: float) -> str:
+    return "Buen ajuste" if v < 0.08 else "Ajuste aceptable" if v < 0.10 else "Ajuste insuficiente"
+
+
+def _bloque_ajuste(motor: Motor, res: dict, m1: Motor | None) -> list:
+    esp = motor.esp
+    if esp.interacciones or m1:
+        que = "moderación (X × M)" if esp.interacciones else "constructos de orden superior"
+        return [texto(f"Ajuste global (SRMR): no se calcula en modelos con {que}, porque no hay una forma aceptada de hacerlo cuando el modelo se estima en dos etapas. "
+                      "Valore el modelo con la medición, los R cuadrado y las rutas.")]
+    a = ajuste_global(motor, res)
+    filas = [["Saturado (los constructos se relacionan libremente)", a["saturado"]["srmr"], a["saturado"]["d_uls"], _lectura_srmr(a["saturado"]["srmr"])]]
+    if esp.rutas:
+        filas.append(["Estimado (solo con las flechas dibujadas)", a["estimado"]["srmr"], a["estimado"]["d_uls"], _lectura_srmr(a["estimado"]["srmr"])])
+    notas = ["SRMR: diferencia promedio entre las correlaciones observadas en los datos y las que el modelo reproduce. Cuanto más cerca de cero, mejor: "
+             "por debajo de 0.08 el ajuste es bueno; hasta 0.10 se acepta con reservas.",
+             "El modelo saturado valora la medición (cómo las preguntas forman cada constructo); el estimado valora además las flechas. "
+             "Informe el SRMR del modelo estimado."]
+    if esp.rutas and a["estimado"]["srmr"] - a["saturado"]["srmr"] >= 0.02 and a["estimado"]["srmr"] >= 0.08:
+        notas.append("El estimado ajusta bastante peor que el saturado: puede faltar alguna flecha entre constructos. Revise si la teoría justifica añadirla.")
+    notas.append("d_ULS: la misma diferencia medida de otra forma (suma de las diferencias al cuadrado); no tiene un valor de corte y sirve para comparar modelos con los mismos datos. "
+                 "En PLS-SEM el ajuste global es un apoyo: la decisión sobre el modelo se toma con la medición, los R cuadrado y las rutas.")
+    return [tabla("Ajuste global del modelo", ["Modelo", "SRMR", "d_ULS", "Lectura"], filas, notas=notas)]
 
 
 def _ruta_sig(motor: Motor, inf: dict, d: int, x: int) -> bool:

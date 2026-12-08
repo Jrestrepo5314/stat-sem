@@ -29,7 +29,7 @@ export const pideCambiarAPLS = (error: string) => error.includes('cambie el mét
 export const ESTIMADORES: { clave: string; nombre: string; cuando: string }[] = [
   { clave: 'ML', nombre: 'Máxima verosimilitud (ML)', cuando: 'La opción habitual. Sirve cuando las respuestas tienen cinco o más opciones y la muestra es de 200 casos o más.' },
   { clave: 'MLM', nombre: 'Máxima verosimilitud robusta (MLM)', cuando: 'Lo mismo que ML, con errores típicos y ajuste corregidos (Satorra-Bentler) para cuando las respuestas no siguen la curva normal: muy cargadas a un lado o con colas largas. Necesita casos completos.' },
-  { clave: 'PLS', nombre: 'Mínimos cuadrados parciales (PLS-SEM)', cuando: 'Para predecir y explorar, con muestras pequeñas, respuestas que no siguen la curva normal o constructos formativos. No da índices de ajuste global: la significación sale del remuestreo.' },
+  { clave: 'PLS', nombre: 'Mínimos cuadrados parciales (PLS-SEM)', cuando: 'Para predecir y explorar, con muestras pequeñas, respuestas que no siguen la curva normal o constructos formativos. De los índices de ajuste solo da el SRMR (no CFI ni RMSEA); la significación sale del remuestreo.' },
   { clave: 'DWLS', nombre: 'Mínimos cuadrados ponderados diagonalmente (DWLS)', cuando: 'Para preguntas con pocas opciones de respuesta (de 2 a 4), donde ML se queda corta.' },
   { clave: 'FIML', nombre: 'ML con información completa (FIML)', cuando: 'Cuando hay respuestas en blanco y no quiere perder esos casos.' },
   { clave: 'GLS', nombre: 'Mínimos cuadrados generalizados (GLS)', cuando: 'Alternativa a ML; rara vez cambia las conclusiones.' },

@@ -85,7 +85,15 @@ for (const esperado of ['Modelo de medición (cargas y pesos)', 'Confiabilidad y
   'R cuadrado de los constructos explicados', 'Efectos indirectos específicos (mediación)', 'Efectos totales']) {
   if (!titulos.includes(esperado)) fallo(`falta la tabla «${esperado}»: ${titulos.join(' | ')}`)
 }
-if (titulos.some((x) => x.includes('ajuste global'))) fallo('PLS-SEM no debe traer índices de ajuste global')
+if (titulos.includes('Índices de ajuste global')) fallo('PLS-SEM no debe traer los índices del método de covarianzas')
+const aj = t['Ajuste global del modelo']
+if (!aj) fallo('falta la tabla del ajuste global (SRMR)')
+else {
+  if (aj.columnas.join('|') !== 'Modelo|SRMR|d_ULS|Lectura') fallo('columnas del ajuste: ' + aj.columnas.join('|'))
+  const [sat, est] = aj.filas
+  if (aj.filas.length !== 2 || !sat[0].startsWith('Saturado') || !est[0].startsWith('Estimado')) fallo('filas del ajuste: ' + JSON.stringify(aj.filas))
+  else if (!(Number(est[1]) > 0 && Number(est[1]) < 0.08) || est[3] !== 'Buen ajuste') fallo('SRMR del modelo estimado: ' + JSON.stringify(est))
+}
 const rutas = t['Modelo estructural (coeficientes de ruta)']
 if (rutas.columnas.join('|') !== 'Ruta|Coeficiente|Error típ.|t|Sig.|IC 95 %|f²|Tamaño del efecto|VIF') fallo('columnas de las rutas: ' + rutas.columnas.join('|'))
 const cc = rutas.filas.find((f) => f[0] === 'clima → compromiso')
