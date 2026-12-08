@@ -23,6 +23,9 @@ import VistaDatos from './componentes/VistaDatos'
 import VistaVariables from './componentes/VistaVariables'
 import './estilos.css'
 
+/** Visita desde la demostración del Tutor de Estadística. Se lee al cargar, antes de que la app limpie la dirección. */
+const VISITA_DEMO = new URLSearchParams(window.location.search).has('demo')
+
 let contadorSalidas = 0
 
 export default function App() {
@@ -50,7 +53,9 @@ export default function App() {
   const [anchoResultados, setAnchoResultados] = useState(46)
   // edición libre o institucional: registro, procedimientos ofrecidos y donación
   const [edicion, setEdicion] = useState<Edicion | null>(null)
-  const [registrado, setRegistrado] = useState(yaRegistrado())
+  // Quien llega desde la demostración del Tutor de Estadística (`?demo` en la dirección) entra sin registrarse:
+  // decisión de Jorge del 8-dic-2026. No se guarda nada: en una visita normal el registro se sigue pidiendo.
+  const [registrado, setRegistrado] = useState(() => yaRegistrado() || VISITA_DEMO)
   const [verDonacion, setVerDonacion] = useState(false)
   const [avisoDonacion, setAvisoDonacion] = useState(false)
   useEffect(() => { api.edicion().then(setEdicion).catch(() => setEdicion(null)) }, [])
