@@ -76,6 +76,7 @@ La API expone `GET /api/ejemplos` (lista con el modelo sugerido) y `POST /api/da
 | SEM | Moderación y mediación | interacciones `x:m` (en PLS-SEM, en dos etapas, entre constructos; con covarianzas, entre variables medidas) con pendientes simples; efectos indirectos con remuestreo en los dos métodos; cotejado contra `seminr` y `lavaan` con `backend/scripts/validar_moderacion_seminr.R` |
 | SEM | Multigrupo | variable de grupo opcional: invarianza de medida configural, métrica, escalar y estricta (AFC multigrupo propio, por covarianzas) y comparación de rutas; en PLS-SEM, MICOM y permutación de las diferencias entre rutas; cotejado contra `lavaan` y `cSEM` con `backend/scripts/validar_multigrupo.R` |
 | SEM | Constructos de orden superior | `G =~ F1 + F2` (reflectivo) o `G <~ F1 + F2` (formativo, solo PLS-SEM): en PLS-SEM, dos etapas (enfoque disjunto) con la medición de las dimensiones y la del constructo superior; por covarianzas, segundo orden con su confiabilidad y validez; en el asistente, «concepto general»; cotejado contra `seminr` y `lavaan` con `backend/scripts/validar_orden_superior.R` |
+| SEM | PLSpredict e IPMA | opcional en PLS-SEM: capacidad de predicción fuera de la muestra (10 pliegues × 10 repeticiones, Q² de predicción, RMSE y MAE frente a una regresión lineal) y mapa de importancia-rendimiento por constructo y por pregunta, con su gráfico; cotejado contra `seminr` y `cSEM` con `backend/scripts/validar_prediccion_ipma.R` |
 
 ## Pruebas
 

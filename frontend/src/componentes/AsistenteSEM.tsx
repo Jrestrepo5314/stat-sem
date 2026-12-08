@@ -47,6 +47,9 @@ interface Props {
   grupo: string
   onGrupo: (g: string) => void
   paraGrupos: Variable[]
+  /** solo PLS-SEM: añadir la capacidad de predicción (PLSpredict) y el mapa de importancia-rendimiento (IPMA) */
+  prediccion: boolean
+  onPrediccion: (v: boolean) => void
   onModelo: (m: ModeloSEM) => void
   onEstimar: (soloMedicion: boolean) => void
   ocupado: boolean
@@ -445,6 +448,12 @@ Respuestas: ${valores}` : ''}`}>
                 {p.paraGrupos.map((v) => <option key={v.nombre} value={v.nombre}>{v.etiqueta ? `${v.nombre} — ${v.etiqueta}` : v.nombre}</option>)}
               </select>
               {p.grupo && <span className="tenue">El programa comprobará si el cuestionario mide lo mismo en cada grupo y, si es así, si las relaciones cambian de un grupo a otro.</span>}
+            </label>
+          )}
+          {p.estimador === 'PLS' && m.regresiones.length > 0 && (
+            <label className="guia-estimador guia-casilla">
+              <span><input type="checkbox" checked={p.prediccion} onChange={(e) => p.onPrediccion(e.target.checked)} /> Añadir la capacidad de predicción y el mapa de prioridades</span>
+              <span className="tenue">Dos preguntas prácticas: ¿el modelo acierta con casos que no usó para estimarse? (PLSpredict) y ¿en qué conviene trabajar primero para mejorar el resultado: qué pesa más y cómo está hoy? (mapa de importancia-rendimiento, IPMA).</span>
             </label>
           )}
           <div className="guia-orden">

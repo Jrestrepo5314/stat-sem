@@ -62,6 +62,8 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
   const esPLS = estimador === 'PLS'
   // comparar grupos: una variable de pocas categorías (sexo, área…) que no esté en el modelo
   const [grupo, setGrupo] = useState('')
+  // solo en PLS-SEM: capacidad de predicción (PLSpredict) y mapa de importancia-rendimiento (IPMA)
+  const [prediccion, setPrediccion] = useState(false)
   const replicas = esPLS ? replicasPLS : replicasCB
   const setReplicas = esPLS ? setReplicasPLS : setReplicasCB
   const [estandarizado, setEstandarizado] = useState(true)
@@ -186,7 +188,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
 
   const ejecutar = async (sintaxisAEstimar = texto) => {
     setOcupado(true); setError(null)
-    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, replicas, ...(grupoValido ? { grupo: grupoValido } : {}) }) }
+    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, replicas, ...(grupoValido ? { grupo: grupoValido } : {}), ...(esPLS && prediccion ? { prediccion: true } : {}) }) }
     catch (e) { setError((e as Error).message) }
     finally { setOcupado(false) }
   }
@@ -264,7 +266,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
           {modo === 'guiado' && (
             <AsistenteSEM variables={variables} modelo={modelo} propuesta={medicionPropuesta} diagnostico={diagnostico} nCasos={nCasos}
               estimador={estimador} onEstimador={setEstimador} replicas={replicas} onReplicas={setReplicas}
-              grupo={grupoValido} onGrupo={setGrupo} paraGrupos={paraGrupos} onModelo={(mm) => cambiarModelo(mm, {})}
+              grupo={grupoValido} onGrupo={setGrupo} paraGrupos={paraGrupos} prediccion={prediccion} onPrediccion={setPrediccion} onModelo={(mm) => cambiarModelo(mm, {})}
               onEstimar={(solo) => ejecutar(generar(solo ? soloMedicion(modelo) : modelo))}
               ocupado={ocupado} estimado={!!etiquetas} error={error} onVerResultados={onCerrar} onAvanzado={() => setModo('avanzado')} />
           )}
@@ -367,6 +369,8 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
                 {grupoValido && <span className="tenue">Se comprueba primero si el cuestionario mide lo mismo en cada grupo (invarianza de medida) y después se comparan las relaciones.{esPLS && replicas === 0 ? ' Sin remuestreos no habrá pruebas.' : ''}</span>}
               </label>
             )}
+            {esPLS && <label className="check" title="PLSpredict: qué tan bien predice el modelo casos que no usó para estimarse. IPMA: qué constructos pesan más en el resultado y cómo están hoy, de 0 a 100">
+              <input type="checkbox" checked={prediccion} onChange={(e) => setPrediccion(e.target.checked)} /> Capacidad de predicción y mapa de prioridades (PLSpredict e IPMA)</label>}
             <label className="check"><input type="checkbox" checked={estandarizado} onChange={(e) => setEstandarizado(e.target.checked)} /> Coeficientes estandarizados en el diagrama</label>
             {etiquetas && <div className="tenue">El lienzo muestra las estimaciones del último ajuste de este modelo.</div>}
             {error && <div className="error-dialogo">{error}</div>}

@@ -151,12 +151,12 @@ def _con_grupos(salida: Salida, grupo: str, armar) -> Salida:
 
 
 def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int | None = None,
-                grupo: str = "") -> Salida:
+                grupo: str = "", prediccion: bool = False) -> Salida:
     grupo = (grupo or "").strip()
     if estimador == "PLS":                      # mínimos cuadrados parciales: otro método, misma sintaxis y mismo diagrama
         from . import pls
         replicas = 1000 if replicas is None else replicas
-        salida = pls.ajustar_pls(ds, sintaxis, replicas=replicas, estandarizado=estandarizado)
+        salida = pls.ajustar_pls(ds, sintaxis, replicas=replicas, estandarizado=estandarizado, prediccion=bool(prediccion))
         if not grupo:
             return salida
 

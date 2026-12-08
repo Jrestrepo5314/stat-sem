@@ -589,7 +589,7 @@ def _error(mensaje: str) -> Salida:
     return Salida(titulo=TITULO, procedimiento="sem", bloques=[texto(mensaje, "error")])
 
 
-def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado: bool = True) -> Salida:
+def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado: bool = True, prediccion: bool = False) -> Salida:
     sintaxis = (sintaxis or "").strip()
     if not sintaxis:
         return _error("La sintaxis del modelo está vacía.")
@@ -675,6 +675,9 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     bloques += _bloques_medicion(motor, R, res, inf)
     if esp.rutas:
         bloques += _bloques_estructura(motor, R, res, inf, n)
+    if prediccion:
+        from . import pls_prediccion
+        bloques += pls_prediccion.bloques_extra(ds, esp, motor, res, X)
     bloques.append(_grafo(motor, res, inf, m1, res1, inf1))
     return Salida(titulo=TITULO, procedimiento="sem", bloques=bloques)
 
