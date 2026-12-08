@@ -39,7 +39,7 @@ function conectores(pos: Posiciones, a: string, b: string): { sourceHandle: stri
 export function nodosDeModelo(m: ModeloSEM, pos: Posiciones): Node[] {
   return [
     ...m.latentes.map<Node>((l) => ({ id: l, type: 'latente', position: pos[l] ?? { x: 0, y: 0 }, data: { label: l }, style: { width: ANCHO_LAT } })),
-    ...m.observadas.map<Node>((o) => ({ id: o, type: 'observada', position: pos[o] ?? { x: 0, y: 0 }, data: { label: o }, style: { width: ANCHO_OBS } })),
+    ...m.observadas.map<Node>((o) => ({ id: o, type: 'observada', position: pos[o] ?? { x: 0, y: 0 }, data: { label: o.replace(':', ' × ') }, style: { width: ANCHO_OBS } })),
   ]
 }
 

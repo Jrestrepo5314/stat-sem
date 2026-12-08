@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -49,10 +50,89 @@ def _variables_del_modelo(sintaxis: str) -> list[str]:
     return sorted(nombres)
 
 
-def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int = 1000) -> Salida:
+MAX_REPLICAS = 2000       # cada remuestreo vuelve a estimar el modelo entero: más de esto tarda demasiado en línea
+SEP = "__x__"             # nombre interno de la columna producto de una interacción: a__x__b
+
+
+def _interacciones(sintaxis: str) -> tuple[str, dict[str, tuple[str, str]]]:
+    """Reescribe las interacciones (a:b) como una columna producto y devuelve {columna: (a, b)}.
+
+    Con covarianzas solo se admite entre variables medidas: el producto de dos constructos latentes no se puede
+    calcular con los datos (para eso está PLS-SEM)."""
+    latentes = {l.split("#")[0].split("=~")[0].strip() for l in sintaxis.splitlines() if "=~" in l.split("#")[0]}
+    productos: dict[str, tuple[str, str]] = {}
+    lineas = []
+    for cruda in sintaxis.splitlines():
+        linea = cruda.split("#")[0]
+        if ":" not in linea or "=~" in linea or "~~" in linea or "~" not in linea:
+            lineas.append(cruda)
+            continue
+        izq, der = linea.split("~", 1)
+        terminos = []
+        for t in der.split("+"):
+            if ":" not in t:
+                terminos.append(t.strip())
+                continue
+            partes = [x.strip() for x in t.split("*")[-1].split(":")]
+            if len(partes) != 2 or not all(partes) or partes[0] == partes[1]:
+                raise ValueError(f"No se entiende la interacción «{t.strip()}»: se escribe con dos nombres distintos, como x:m.")
+            en_latentes = [x for x in partes if x in latentes]
+            if en_latentes:
+                raise ValueError(f"La interacción {partes[0]}:{partes[1]} incluye un constructo latente ({', '.join(en_latentes)}). "
+                                 "La moderación entre constructos se estima con el método PLS-SEM; con este método solo entre variables medidas.")
+            faltan = [x for x in partes if x not in [y.strip() for y in der.split("+")]]
+            if faltan:
+                raise ValueError(f"Para estimar la interacción {partes[0]}:{partes[1]}, {' y '.join(faltan)} también debe ir como predictor en la misma línea.")
+            col = f"{partes[0]}{SEP}{partes[1]}"
+            productos[col] = (partes[0], partes[1])
+            terminos.append(col)
+        lineas.append(f"{izq.strip()} ~ {' + '.join(terminos)}")
+    return "\n".join(lineas), productos
+
+
+def _con_productos(df: pd.DataFrame, productos: dict[str, tuple[str, str]]) -> pd.DataFrame:
+    """Añade el producto de cada par de variables, centradas en su media (así los efectos principales se leen en la media)."""
+    if not productos:
+        return df
+    df = df.copy()
+    for col, (a, b) in productos.items():
+        df[col] = (df[a] - df[a].mean()) * (df[b] - df[b].mean())
+    return df
+
+
+def _nombres_visibles(est: pd.DataFrame) -> pd.DataFrame:
+    for col in ("lval", "rval"):
+        est[col] = [str(x).replace(SEP, ":") for x in est[col]]
+    return est
+
+
+def _remuestrear(sintaxis: str, base: pd.DataFrame, productos: dict, obj: str, replicas: int, semilla: int = 20261207) -> list[dict]:
+    """Bootstrap de casos: en cada remuestreo se vuelve a estimar el modelo y se guardan sus regresiones
+    {(explicada, predictor): (coeficiente, estandarizado)}."""
+    rng = np.random.default_rng(semilla)
+    n = len(base)
+    salida = []
+    for _ in range(replicas):
+        d = _con_productos(base.iloc[rng.integers(0, n, n)].reset_index(drop=True), productos)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                m = semopy.Model(sintaxis)
+                m.fit(d, obj=obj)
+                e = _nombres_visibles(m.inspect(std_est=True))
+        except Exception:  # noqa: BLE001 - un remuestreo que no se puede estimar se descarta
+            continue
+        reg = e[e["op"] == "~"]
+        fila = {(l, r_): (_float(v), _float(s)) for l, r_, v, s in zip(reg["lval"], reg["rval"], reg["Estimate"], reg["Est. Std"])}
+        if all(math.isfinite(v) for v, _ in fila.values()):
+            salida.append(fila)
+    return salida
+
+
+def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado: bool = True, replicas: int | None = None) -> Salida:
     if estimador == "PLS":                      # mínimos cuadrados parciales: otro método, misma sintaxis y mismo diagrama
         from .pls import ajustar_pls
-        return ajustar_pls(ds, sintaxis, replicas=replicas, estandarizado=estandarizado)
+        return ajustar_pls(ds, sintaxis, replicas=1000 if replicas is None else replicas, estandarizado=estandarizado)
     sintaxis = sintaxis.strip()
     if not sintaxis:
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto("La sintaxis del modelo está vacía.", "error")])
@@ -60,26 +140,32 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(
             "Los constructos formativos (<~) solo se estiman con mínimos cuadrados parciales: elija el método PLS-SEM.", "error")])
     try:
+        sintaxis, productos = _interacciones(sintaxis)
+    except ValueError as e:
+        return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(str(e), "error")])
+    try:
         modelo = semopy.Model(sintaxis)
     except Exception as e:  # sintaxis mal formada
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(f"No se pudo leer la sintaxis: {e}", "error")])
     latentes = set(modelo.vars.get("latent", []))
-    observadas = [v for v in _variables_del_modelo(sintaxis) if v not in latentes]
+    observadas = [v for v in _variables_del_modelo(sintaxis) if v not in latentes and v not in productos]
     faltan = [v for v in observadas if v not in ds.df.columns]
     if faltan:
         return Salida(titulo="SEM", procedimiento="sem",
                       bloques=[texto(f"Variables observadas que no están en los datos: {', '.join(faltan)}", "error")])
     df = ds.perdidos_como_nan(observadas).apply(pd.to_numeric, errors="coerce")
     obj = ESTIMADORES.get(estimador, "MLW")
-    if obj != "FIML":
+    if obj != "FIML" or productos:
         df = df.dropna()
+    base = df
+    df = _con_productos(base, productos)
     n = len(df)
     try:
         modelo.fit(df, obj=obj)
     except Exception as e:
         return Salida(titulo="SEM", procedimiento="sem", bloques=[texto(f"La estimación falló: {e}", "error")])
 
-    est = modelo.inspect(std_est=True)
+    est = _nombres_visibles(modelo.inspect(std_est=True))
     est["clase"] = [_clase(f, latentes) for _, f in est.iterrows()]
     bloques = []
     for clase, titulo in OPERADORES.items():
@@ -92,7 +178,7 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
                 izq, der = fila["rval"], fila["lval"]      # semopy escribe indicador ~ latente
             else:
                 izq, der = fila["lval"], fila["rval"]
-            filas.append([izq, clase, der, _float(fila["Estimate"]), _float(fila.get("Est. Std")),
+            filas.append([izq.replace(":", " × "), clase, der.replace(":", " × "), _float(fila["Estimate"]), _float(fila.get("Est. Std")),
                           _float(fila.get("Std. Err")), _float(fila.get("z-value")),
                           p_valor(_float(fila.get("p-value")))])
         bloques.append(tabla(titulo, ["Variable", "Op.", "Variable", "Estimación", "Estandarizada",
@@ -114,8 +200,22 @@ def ajustar_sem(ds: Dataset, sintaxis: str, estimador: str = "ML", estandarizado
     except Exception as e:
         bloques.append(texto(f"No se pudieron calcular los índices de ajuste: {e}", "aviso"))
 
+    try:
+        replicas = max(0, min(int(replicas or 0), MAX_REPLICAS))
+    except (TypeError, ValueError):
+        replicas = 0
+    boot = _remuestrear(sintaxis, base, productos, obj, replicas) if replicas else None
+    if replicas:
+        if boot and len(boot) >= 30:
+            bloques.append(texto(f"Remuestreo (bootstrapping): el modelo se volvió a estimar con {len(boot)} muestras sacadas de sus datos"
+                                 + (f"; {replicas - len(boot)} no se pudieron estimar y se descartaron" if len(boot) < replicas else "")
+                                 + ". De ahí salen los intervalos de los efectos indirectos" + (" y de la moderación." if productos else ".")))
+        else:
+            boot = None
+            bloques.append(texto("No se pudo hacer el remuestreo: el modelo no se deja estimar en las muestras repetidas.", "aviso"))
+    desv = {m: float(base[m].std(ddof=1)) for _, m in productos.values()}
     for armar, que in ((lambda: bloques_medicion(modelo, est, latentes, df), "la confiabilidad y la validez"),
-                       (lambda: bloques_estructura(modelo, est), "el R cuadrado y los efectos indirectos")):
+                       (lambda: bloques_estructura(modelo, est, boot, desv), "el R cuadrado y los efectos indirectos")):
         try:
             bloques.extend(armar())
         except Exception as e:  # noqa: BLE001 - un cálculo adicional no debe tumbar la salida principal

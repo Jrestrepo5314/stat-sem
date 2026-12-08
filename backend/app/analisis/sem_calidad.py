@@ -134,7 +134,7 @@ def bloques_medicion(modelo, est: pd.DataFrame, latentes: set[str], df: pd.DataF
     return bloques
 
 
-def bloques_estructura(modelo, est: pd.DataFrame) -> list:
+def bloques_estructura(modelo, est: pd.DataFrame, boot: list[dict] | None = None, desv: dict[str, float] | None = None) -> list:
     """R cuadrado de las variables explicadas y efectos indirectos y totales (producto de coeficientes, error típico por el método delta)."""
     reg = est[est["clase"] == "~"]
     if reg.empty:
@@ -151,29 +151,105 @@ def bloques_estructura(modelo, est: pd.DataFrame) -> list:
     if filas:
         bloques.append(tabla("R cuadrado de las variables explicadas", ["Variable", "R cuadrado", "Lectura"], filas,
                              notas=["Proporción de la varianza que explican sus predictores. Orientación habitual: 0.19 débil, 0.33 moderado, 0.67 sustancial."]))
-    # efectos indirectos x → m → y (un mediador) con el error típico de Sobel
-    coef = {(f["rval"], f["lval"]): (_f(f["Estimate"]), _f(f.get("Std. Err")), _f(f.get("Est. Std"))) for _, f in reg.iterrows()}
+    # coef[(predictor, explicada)] = (coeficiente, error típico, estandarizado, p)
+    coef = {(f["rval"], f["lval"]): (_f(f["Estimate"]), _f(f.get("Std. Err")), _f(f.get("Est. Std")), _f(f.get("p-value"))) for _, f in reg.iterrows()}
+    bloques += _moderacion(coef, boot, desv or {})
+    cadenas = _cadenas(list(coef))
     indirectos = []
-    for (x, m), (a, sa, a_std) in coef.items():
-        for (m2, y), (b, sb, b_std) in coef.items():
-            if m2 != m or y == x:
-                continue
-            ind = a * b
-            se = math.sqrt(a * a * sb * sb + b * b * sa * sa) if not (math.isnan(sa) or math.isnan(sb)) else float("nan")
-            z = ind / se if se and not math.isnan(se) and se > 0 else float("nan")
-            p = 2 * stats.norm.sf(abs(z)) if not math.isnan(z) else float("nan")
-            directo = coef.get((x, y))
-            total_std = a_std * b_std + (directo[2] if directo else 0)
-            tipo = ("Mediación parcial" if directo and not math.isnan(p) and p < 0.05 else
+    for cad in cadenas[:MAX_CADENAS]:
+        pasos = list(zip(cad[:-1], cad[1:]))
+        b = [coef[p][0] for p in pasos]
+        ee = [coef[p][1] for p in pasos]
+        ind = math.prod(b)
+        ind_std = math.prod(coef[p][2] for p in pasos)
+        # método delta: cada coeficiente aporta (producto de los demás)² × su varianza
+        se = (math.sqrt(sum((math.prod(b[:k] + b[k + 1:]) * ee[k]) ** 2 for k in range(len(b))))
+              if not any(math.isnan(x) for x in ee) else float("nan"))
+        z = ind / se if se and not math.isnan(se) and se > 0 else float("nan")
+        p = 2 * stats.norm.sf(abs(z)) if not math.isnan(z) else float("nan")
+        directo = coef.get((cad[0], cad[-1]))
+        total_std = ind_std + (directo[2] if directo else 0)
+        fila = [" → ".join(x.replace(":", " × ") for x in cad), ind, ind_std, se, z, p_valor(p)]
+        sig = not math.isnan(p) and p < 0.05
+        if boot:
+            valores = np.array([math.prod(rep[(dep, pred)][0] for pred, dep in pasos) for rep in boot if all((dep, pred) in rep for pred, dep in pasos)])
+            inf, sup = np.percentile(valores, [2.5, 97.5])
+            sig = not (inf <= 0 <= sup)
+            fila += [float(valores.std(ddof=1)), f"[{inf:.3f}; {sup:.3f}]".replace("-0.000", "0.000")]
+        if boot and directo:
+            tipo = ("Sin efecto indirecto" if not sig else "Mediación parcial (la ruta directa también es significativa)"
+                    if not math.isnan(directo[3]) and directo[3] < 0.05 else "Mediación total (la ruta directa no es significativa)")
+        else:
+            tipo = ("Mediación parcial" if directo and sig else
                     "Efecto indirecto significativo; el modelo no incluye la ruta directa, así que no se puede afirmar mediación total: "
-                    "añádala y compruebe que no es significativa" if not directo and not math.isnan(p) and p < 0.05 else
+                    "añádala y compruebe que no es significativa" if not directo and sig else
                     "Sin efecto indirecto significativo")
-            indirectos.append([f"{x} → {m} → {y}", ind, a_std * b_std, se, z, p_valor(p),
-                               directo[2] if directo else None, total_std, tipo])
+        indirectos.append(fila + [directo[2] if directo else None, total_std, tipo])
     if indirectos:
-        bloques.append(tabla("Efectos indirectos (mediación)", ["Ruta", "Efecto indirecto", "Indirecto estandarizado", "Error típ. (Sobel)", "z", "Sig.",
-                                                                 "Directo estandarizado", "Total estandarizado", "Lectura"], indirectos,
-                             notas=["Efecto indirecto = producto de los dos coeficientes de la ruta; error típico por el método delta (Sobel).",
-                                    "Sobel supone que el producto es normal y es conservador en muestras pequeñas: para un informe final, confirme con remuestreo (bootstrap).",
-                                    "Se listan las rutas con un solo mediador."]))
+        cab = ["Ruta", "Efecto indirecto", "Indirecto estandarizado", "Error típ. (Sobel)", "z", "Sig."]
+        notas = ["Efecto indirecto = producto de los coeficientes de la ruta; error típico por el método delta (Sobel)."]
+        if boot:
+            cab += ["Error típ. (remuestreo)", "IC 95 % (remuestreo)"]
+            notas.append("El intervalo del remuestreo es la prueba recomendada para la mediación: el efecto indirecto se da por cierto cuando el intervalo no incluye el cero. "
+                         "La lectura de la última columna se basa en él.")
+        else:
+            notas.append("Sobel supone que el producto es normal y es conservador en muestras pequeñas: para un informe final, confirme con remuestreo (bootstrap).")
+        if len(cadenas) > MAX_CADENAS:
+            notas.append(f"Se muestran las {MAX_CADENAS} rutas más cortas de {len(cadenas)}.")
+        bloques.append(tabla("Efectos indirectos (mediación)", cab + ["Directo estandarizado", "Total estandarizado", "Lectura"], indirectos, notas=notas))
     return bloques
+
+
+MAX_CADENAS = 60
+
+
+def _cadenas(pares: list[tuple[str, str]]) -> list[tuple[str, ...]]:
+    """Todas las rutas origen → … → destino con al menos un mediador, sin pasar dos veces por la misma variable."""
+    sigue: dict[str, list[str]] = {}
+    for pred, dep in pares:
+        sigue.setdefault(pred, []).append(dep)
+    salida: list[tuple[str, ...]] = []
+
+    def seguir(camino: tuple[str, ...]):
+        for s in sigue.get(camino[-1], []):
+            if s in camino:
+                continue
+            nuevo = camino + (s,)
+            if len(nuevo) >= 3:
+                salida.append(nuevo)
+            seguir(nuevo)
+
+    for origen in sigue:
+        seguir((origen,))
+    return sorted(salida, key=lambda c: (len(c), c))
+
+
+def _moderacion(coef: dict, boot: list[dict] | None, desv: dict[str, float]) -> list:
+    """Pendientes simples de cada interacción x:m → y entre variables medidas."""
+    filas, lecturas = [], []
+    for (pred, dep), (b3, _, _, p3) in coef.items():
+        if ":" not in pred:
+            continue
+        x, m = pred.split(":")
+        if (x, dep) not in coef or m not in desv:
+            continue
+        b1 = coef[(x, dep)][0]
+        for etiqueta, nivel in (("bajo (una desviación típica por debajo de la media)", -1.0), ("en la media", 0.0),
+                                ("alto (una desviación típica por encima de la media)", 1.0)):
+            fila = [f"{x} → {dep}", f"{m} {etiqueta}", b1 + b3 * nivel * desv[m]]
+            if boot:
+                v = np.array([rep[(dep, x)][0] + rep[(dep, pred)][0] * nivel * desv[m] for rep in boot if (dep, x) in rep and (dep, pred) in rep])
+                inf, sup = np.percentile(v, [2.5, 97.5])
+                fila += [float(v.std(ddof=1)), f"[{inf:.3f}; {sup:.3f}]"]
+            filas.append(fila)
+        if not math.isnan(p3) and p3 < 0.05:
+            lecturas.append(f"{m} modera el efecto de {x} sobre {dep}: cuanto más alto es {m}, "
+                            f"{'más fuerte' if b3 * b1 > 0 else 'más débil'} es ese efecto.")
+        else:
+            lecturas.append(f"No hay evidencia de que {m} cambie el efecto de {x} sobre {dep}: la interacción no es significativa.")
+    if not filas:
+        return []
+    cab = ["Efecto", "Nivel del moderador", "Coeficiente"] + (["Error típ. (remuestreo)", "IC 95 % (remuestreo)"] if boot else [])
+    return [tabla("Moderación (pendientes simples)", cab, filas,
+                  notas=["Cada fila es el efecto del predictor para un nivel del moderador (coeficientes sin estandarizar). "
+                         "La interacción es el producto de las dos variables centradas en su media."] + lecturas)]

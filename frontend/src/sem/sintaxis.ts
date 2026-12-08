@@ -14,11 +14,15 @@ export interface ModeloSEM {
 export const modeloVacio = (): ModeloSEM => ({ latentes: [], observadas: [], cargas: [], regresiones: [], covarianzas: [] })
 
 const NOMBRE = /^[A-Za-z_][A-Za-z0-9_.]*$/
+/** Una interacción (moderación) se escribe x:m y solo puede ser predictor en una regresión. */
+const INTERACCION = /^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_.]*$/
+export const esInteraccion = (nombre: string) => nombre.includes(':')
 
 function terminos(der: string): string[] {
   return der.split('+').map((t) => {
     t = t.trim()
     if (t.includes('*')) t = t.split('*').pop()!.trim()   // "0.5*x" o "a*x" → x
+    if (t.includes(':')) t = t.split(':').map((x) => x.trim()).join(':')
     return t
   }).filter(Boolean)
 }
@@ -45,7 +49,7 @@ export function analizar(sintaxis: string): { modelo: ModeloSEM; errores: string
     if (!op) { errores.push(`Línea ${i + 1}: no reconozco "${l}"`); return }
     const [izq, der] = l.split(op, 2).map((s) => s.trim())
     const ders = terminos(der)
-    if (!NOMBRE.test(izq) || !ders.length || ders.some((d) => !NOMBRE.test(d))) {
+    if (!NOMBRE.test(izq) || !ders.length || ders.some((d) => !NOMBRE.test(d) && !(op === '~' && INTERACCION.test(d)))) {
       errores.push(`Línea ${i + 1}: nombre de variable no válido en "${l}"`); return
     }
     for (const d of ders) {

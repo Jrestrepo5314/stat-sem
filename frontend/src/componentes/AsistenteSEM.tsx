@@ -15,6 +15,14 @@ export const REMUESTREOS: { valor: number; nombre: string }[] = [
   { valor: 0, nombre: 'Sin remuestreo (sin pruebas de significación)' },
 ]
 
+/** En el SEM por covarianzas el remuestreo es opcional: sirve para los intervalos de los efectos indirectos. */
+export const REMUESTREOS_CB: { valor: number; nombre: string }[] = [
+  { valor: 0, nombre: 'Sin remuestreo (lo habitual)' },
+  { valor: 500, nombre: '500 (unos segundos)' },
+  { valor: 1000, nombre: '1,000 (para el informe; puede tardar medio minuto)' },
+  { valor: 2000, nombre: '2,000 (tarda cerca de un minuto)' },
+]
+
 export const ESTIMADORES: { clave: string; nombre: string; cuando: string }[] = [
   { clave: 'ML', nombre: 'Máxima verosimilitud (ML)', cuando: 'La opción habitual. Sirve cuando las respuestas tienen cinco o más opciones y la muestra es de 200 casos o más.' },
   { clave: 'PLS', nombre: 'Mínimos cuadrados parciales (PLS-SEM)', cuando: 'Para predecir y explorar, con muestras pequeñas, respuestas que no siguen la curva normal o constructos formativos. No da índices de ajuste global: la significación sale del remuestreo.' },
@@ -77,7 +85,7 @@ export default function AsistenteSEM(p: Props) {
   const quitarConcepto = (l: string) => {
     const r = structuredClone(m)
     r.latentes = r.latentes.filter((x) => x !== l)
-    const sin = (par: [string, string]) => par[0] !== l && par[1] !== l
+    const sin = (par: [string, string]) => par[0] !== l && par[1] !== l && !(par[1].includes(':') && par[1].split(':').includes(l))
     r.cargas = r.cargas.filter(sin); r.regresiones = r.regresiones.filter(sin); r.covarianzas = r.covarianzas.filter(sin)
     p.onModelo(sinHuerfanas(r))
   }
@@ -123,8 +131,23 @@ export default function AsistenteSEM(p: Props) {
   // ---------- paso 2: qué influye en qué
   const alternarCausa = (dependiente: string, predictor: string) => {
     const r = structuredClone(m)
-    if (r.regresiones.some(([d, c]) => d === dependiente && c === predictor)) r.regresiones = r.regresiones.filter(([d, c]) => !(d === dependiente && c === predictor))
+    // al quitar una causa se van también las interacciones en las que participaba
+    if (r.regresiones.some(([d, c]) => d === dependiente && c === predictor)) r.regresiones = r.regresiones.filter(([d, c]) => !(d === dependiente && (c === predictor || (c.includes(':') && c.split(':').includes(predictor)))))
     else { r.regresiones.push([dependiente, predictor]); if (!r.latentes.includes(predictor) && !r.observadas.includes(predictor)) r.observadas.push(predictor) }
+    p.onModelo(sinHuerfanas(r))
+  }
+  /** Moderación: el efecto de `a` sobre el dependiente cambia según `b`. Entre conceptos solo lo estima PLS-SEM. */
+  const alternarInteraccion = (dependiente: string, a: string, b: string) => {
+    const r = structuredClone(m)
+    const id = `${a}:${b}`
+    if (r.regresiones.some(([d, c]) => d === dependiente && c === id)) r.regresiones = r.regresiones.filter(([d, c]) => !(d === dependiente && c === id))
+    else {
+      r.regresiones.push([dependiente, id]); if (!r.observadas.includes(id)) r.observadas.push(id)
+      if ((m.latentes.includes(a) || m.latentes.includes(b)) && p.estimador !== 'PLS') {
+        p.onEstimador('PLS')
+        setAviso('La moderación entre conceptos se estima con mínimos cuadrados parciales: el método quedó en PLS-SEM.')
+      }
+    }
     p.onModelo(sinHuerfanas(r))
   }
   const otras = numericas.filter((v) => !duenio.has(v.nombre) && !m.latentes.includes(v.nombre))
@@ -272,6 +295,22 @@ Respuestas: ${valores}` : ''}`}>
                   })}
                   {causas.length === 0 && <span className="tenue">nada: «{l}» es un punto de partida</span>}
                 </div>
+                {causas.filter((c) => !c.includes(':')).length >= 2 && (
+                  <details open={causas.some((c) => c.includes(':'))}>
+                    <summary>¿El efecto de una causa cambia según otra? (moderación)</summary>
+                    <div className="guia-chips">
+                      {causas.filter((c) => !c.includes(':')).flatMap((a, i, simples) => simples.slice(i + 1).map((b) => {
+                        const id = causas.includes(`${b}:${a}`) ? `${b}:${a}` : `${a}:${b}`
+                        const [x, mod] = id.split(':')
+                        return (
+                          <label key={id} className={`chip ${causas.includes(id) ? 'marcada' : ''}`} title={`El efecto de ${x} sobre ${l} es distinto según el nivel de ${mod}`}>
+                            <input type="checkbox" checked={causas.includes(id)} onChange={() => alternarInteraccion(l, x, mod)} />{x} × {mod}
+                          </label>
+                        )
+                      }))}
+                    </div>
+                  </details>
+                )}
                 {otras.length > 0 && (
                   <details>
                     <summary>Añadir una variable de los datos como causa (edad, antigüedad, salario…)</summary>
@@ -328,10 +367,10 @@ Respuestas: ${valores}` : ''}`}>
             </select>
             <span className="tenue">{ESTIMADORES.find((e) => e.clave === p.estimador)?.cuando}</span>
           </label>
-          {p.estimador === 'PLS' && (
+          {(p.estimador === 'PLS' || p.replicas > 0) && (
             <label className="guia-estimador">¿Cuántos remuestreos (bootstrapping)?
               <select value={p.replicas} onChange={(e) => p.onReplicas(Number(e.target.value))}>
-                {REMUESTREOS.map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
+                {(p.estimador === 'PLS' ? REMUESTREOS : REMUESTREOS_CB).map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
               </select>
               <span className="tenue">El programa repite la estimación con muestras sacadas de sus propios datos para saber qué tan firmes son los resultados.</span>
             </label>

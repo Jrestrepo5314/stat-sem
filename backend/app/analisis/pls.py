@@ -40,10 +40,23 @@ class Especificacion:
     modo: dict[str, str]                        # "A" reflectivo, "B" formativo, "U" un solo indicador
     rutas: dict[str, list[str]]                 # explicado -> predictores
     avisos: list[str] = field(default_factory=list)
+    interacciones: dict[str, tuple[str, str]] = field(default_factory=dict)   # "X:M" -> (X, M): M modera el efecto de X
 
     @property
     def indicadores(self) -> list[str]:
+        """Todas las columnas del modelo, incluido el producto de cada interacción (que se calcula, no está en los datos)."""
         return [i for c in self.constructos for i in self.bloques[c]]
+
+    @property
+    def indicadores_base(self) -> list[str]:
+        return [i for i in self.indicadores if i not in self.interacciones]
+
+    def sin_interacciones(self) -> "Especificacion":
+        """El modelo de efectos principales: la primera de las dos etapas de la moderación."""
+        fuera = set(self.interacciones)
+        rutas = {d: [x for x in ps if x not in fuera] for d, ps in self.rutas.items()}
+        return Especificacion([c for c in self.constructos if c not in fuera], {c: v for c, v in self.bloques.items() if c not in fuera},
+                              {c: v for c, v in self.modo.items() if c not in fuera}, {d: ps for d, ps in rutas.items() if ps})
 
 
 def _terminos(texto_der: str) -> list[str]:
@@ -52,6 +65,8 @@ def _terminos(texto_der: str) -> list[str]:
         t = t.strip()
         if "*" in t:                            # etiqueta o valor fijado: no aplican en PLS
             t = t.split("*", 1)[1].strip()
+        if ":" in t:                            # interacción (moderación): X:M, sin espacios
+            t = ":".join(x.strip() for x in t.split(":"))
         if t and t not in salida:
             salida.append(t)
     return salida
@@ -86,8 +101,26 @@ def leer_sintaxis(sintaxis: str) -> Especificacion:
             avisos.append("Las covarianzas (~~) no se usan en PLS-SEM y se omitieron.")
     if not bloques and not rutas:
         raise ErrorModelo("El modelo no tiene constructos ni rutas.")
+    # interacciones (X:M): el producto de dos constructos entra como un predictor más
+    interacciones: dict[str, tuple[str, str]] = {}
+    for dep, preds in rutas.items():
+        if ":" in dep:
+            raise ErrorModelo(f"Una interacción ({dep}) solo puede ir a la derecha de ~, como predictor.")
+        for t in preds:
+            if ":" not in t:
+                continue
+            partes = t.split(":")
+            if len(partes) != 2 or not all(partes) or partes[0] == partes[1]:
+                raise ErrorModelo(f"No se entiende la interacción «{t}»: se escribe con dos nombres distintos, como X:M.")
+            if (partes[1], partes[0]) in interacciones.values():
+                raise ErrorModelo(f"La interacción entre {partes[0]} y {partes[1]} está escrita en los dos órdenes: use siempre el mismo.")
+            interacciones[t] = (partes[0], partes[1])
+            faltan = [x for x in partes if x not in preds]
+            if faltan:
+                raise ErrorModelo(f"Para estimar la interacción {t} sobre {dep}, {' y '.join(faltan)} también debe"
+                                  f"{'n' if len(faltan) > 1 else ''} ir como predictor{'es' if len(faltan) > 1 else ''}: {dep} ~ {partes[0]} + {partes[1]} + {t}")
     # una observada que entra en una regresión es un constructo de un solo indicador
-    for nombre in [n for dep, preds in rutas.items() for n in (dep, *preds)]:
+    for nombre in [n for dep, preds in rutas.items() for n in (dep, *preds)] + [x for par in interacciones.values() for x in par]:
         if nombre not in bloques:
             bloques[nombre] = [nombre]
             modo[nombre] = "U"
@@ -108,7 +141,7 @@ def leer_sintaxis(sintaxis: str) -> Especificacion:
         if dep in preds:
             raise ErrorModelo(f"{dep} no puede explicarse a sí mismo.")
     orden = _orden_causal(list(bloques), rutas)
-    return Especificacion(orden, bloques, modo, rutas, avisos)
+    return Especificacion(orden, bloques, modo, rutas, avisos, interacciones)
 
 
 def _orden_causal(nombres: list[str], rutas: dict[str, list[str]]) -> list[str]:
@@ -148,7 +181,11 @@ class Motor:
         self.pares_ruta = [(self.pos[d], self.pos[x]) for d in esp.constructos for x in esp.rutas.get(d, [])]   # (explicado, predictor)
         self.cadenas = self._cadenas()
         self.pares_htmt = [(a, b) for a in range(self.K) for b in range(a)
-                           if esp.modo[esp.constructos[a]] != "B" and esp.modo[esp.constructos[b]] != "B"]
+                           if esp.modo[esp.constructos[a]] != "B" and esp.modo[esp.constructos[b]] != "B"
+                           and esp.constructos[a] not in esp.interacciones and esp.constructos[b] not in esp.interacciones]
+        # moderación: (explicado, predictor, moderador, interacción) para cada interacción que entra en una regresión
+        self.moderaciones = [(self.pos[d], self.pos[esp.interacciones[t][0]], self.pos[esp.interacciones[t][1]], self.pos[t])
+                             for d in esp.constructos for t in esp.rutas.get(d, []) if t in esp.interacciones]
         self.pares_total = sorted({(c[0], c[-1]) for c in self.cadenas} | {(x, d) for d, x in self.pares_ruta})  # (origen, destino)
 
     def _cadenas(self) -> list[tuple[int, ...]]:
@@ -248,30 +285,84 @@ class Motor:
         rutas = np.array([res["B"][d, x] for d, x in self.pares_ruta])
         cadenas = np.array([math.prod(res["B"][c[i + 1], c[i]] for i in range(len(c) - 1)) for c in self.cadenas])
         totales = np.array([res["total"][d, o] for o, d in self.pares_total])
-        return np.concatenate([propias, pesos, rutas, cadenas, totales, res["htmt"]])
+        return np.concatenate([propias, pesos, rutas, cadenas, totales, res["htmt"], res.get("pendientes", np.empty(0))])
 
     def partes(self, v: np.ndarray) -> dict[str, np.ndarray]:
         cortes, i = {}, 0
         for nombre, n in (("cargas", self.p), ("pesos", self.p), ("rutas", len(self.pares_ruta)),
-                          ("cadenas", len(self.cadenas)), ("totales", len(self.pares_total)), ("htmt", len(self.pares_htmt))):
+                          ("cadenas", len(self.cadenas)), ("totales", len(self.pares_total)), ("htmt", len(self.pares_htmt)),
+                          ("pendientes", 3 * len(self.moderaciones))):
             cortes[nombre] = v[..., i:i + n]
             i += n
         return cortes
 
 
-def remuestrear(motor: Motor, X: np.ndarray, replicas: int, semilla: int = 20261207) -> tuple[np.ndarray, int]:
+NIVELES = (-1.0, 0.0, 1.0)      # el moderador una desviación típica por debajo, en la media y una por encima
+
+
+class Estimador:
+    """Estima el modelo desde los datos. Con interacciones lo hace en dos etapas (Chin, Marcolin y Newsted; es el
+    método two_stage de seminr y el que usa SmartPLS por defecto): primero el modelo de efectos principales, de donde
+    salen los puntajes de cada constructo; después el modelo completo, con el producto de los puntajes como un
+    predictor más."""
+
+    def __init__(self, esp: Especificacion):
+        self.esp = esp
+        self.motor = Motor(esp)
+        self.previo = Motor(esp.sin_interacciones()) if esp.interacciones else None
+        self.columnas = {nombre: i for i, nombre in enumerate(esp.indicadores_base)}
+
+    def resolver(self, X: np.ndarray) -> dict:
+        """X: casos × indicadores_base. Devuelve el resultado del motor más la matriz R usada."""
+        esp = self.esp
+        if self.previo is None:
+            R = np.corrcoef(X, rowvar=False)
+            res = self.motor.resolver(R)
+            res["R"] = R
+            return res
+        Z = (X - X.mean(0)) / X.std(0)
+        orden1 = [self.columnas[i] for i in self.previo.esp.indicadores]
+        Z1 = Z[:, orden1]
+        R1 = Z1.T @ Z1 / len(Z1)
+        W1, _, _ = self.previo.pesos(R1)
+        puntajes = Z1 @ W1                                  # media 0 y varianza 1
+        pos1 = self.previo.pos
+        productos, desv = {}, {}
+        for t, (a, b) in esp.interacciones.items():
+            productos[t] = puntajes[:, pos1[a]] * puntajes[:, pos1[b]]
+            desv[t] = productos[t].std()
+        completa = np.column_stack([productos[i] if i in productos else X[:, self.columnas[i]] for i in esp.indicadores])
+        R = np.corrcoef(completa, rowvar=False)
+        res = self.motor.resolver(R)
+        res["R"] = R
+        # El coeficiente de la interacción se deja por unidad del producto de los puntajes estandarizados (no del
+        # producto vuelto a estandarizar): así se suma directamente al efecto principal. Es la escala de seminr.
+        n = len(X)
+        for t in esp.interacciones:
+            res["B"][:, self.motor.pos[t]] /= desv[t] * math.sqrt((n - 1) / n)
+        res["total"] = np.linalg.inv(np.eye(self.motor.K) - res["B"]) - np.eye(self.motor.K)
+        # pendientes simples: efecto del predictor sobre el explicado según el nivel del moderador
+        pend = []
+        for d, x, _m, t in self.motor.moderaciones:
+            pend += [res["B"][d, x] + res["B"][d, t] * nivel for nivel in NIVELES]
+        res["pendientes"] = np.array(pend)
+        return res
+
+
+def remuestrear(est: "Estimador", X: np.ndarray, replicas: int, semilla: int = 20261207) -> tuple[np.ndarray, int]:
     """Bootstrap de casos con reposición. Devuelve la matriz réplicas × estadísticos y cuántas réplicas sirvieron."""
     rng = np.random.default_rng(semilla)
     n = X.shape[0]
     filas = []
+    motor = est.motor
     for _ in range(replicas):
         Xb = X[rng.integers(0, n, n)]
         try:
             with np.errstate(all="ignore"):
-                Rb = np.corrcoef(Xb, rowvar=False)
-            if not np.isfinite(Rb).all():
+                res = est.resolver(Xb)
+            if not np.isfinite(res["R"]).all():
                 continue
-            v = motor.vector(motor.resolver(Rb))
+            v = motor.vector(res)
         except (np.linalg.LinAlgError, ErrorModelo):
             continue
         if np.isfinite(v[: 2 * motor.p]).all():
@@ -282,6 +373,9 @@ def remuestrear(motor: Motor, X: np.ndarray, replicas: int, semilla: int = 20261
 
 def _inferencia(est: np.ndarray, M: np.ndarray) -> dict[str, np.ndarray]:
     """Error típico, t, p bilateral (normal) e intervalo percentil del 95 %."""
+    if est.size == 0:
+        vacio = np.empty(0)
+        return {"ee": vacio, "t": vacio, "p": vacio, "inf": vacio, "sup": vacio}
     with np.errstate(all="ignore"):
         ee = np.nanstd(M, axis=0, ddof=1)
         t = np.where(ee > 0, est / ee, np.nan)
@@ -357,14 +451,51 @@ def _f2_de_la_ruta(motor: Motor, R: np.ndarray, res: dict, d: int, x: int) -> fl
     return (r2 - r2_sin) / (1 - r2)
 
 
-def _f2(valor: float) -> str:
+def _f2(valor: float, interaccion: bool = False) -> str:
+    if interaccion:      # los efectos de moderación son mucho más pequeños: referencias de Kenny (2018)
+        return "Sin efecto" if valor < 0.005 else "Pequeño" if valor < 0.01 else "Mediano" if valor < 0.025 else "Grande"
     return "Sin efecto" if valor < 0.02 else "Pequeño" if valor < 0.15 else "Mediano" if valor < 0.35 else "Grande"
+
+
+def _rotulo(nombre: str) -> str:
+    """Una interacción se escribe X:M en la sintaxis y se muestra X × M."""
+    return nombre.replace(":", " × ")
+
+
+def _bloque_moderacion(motor: Motor, res: dict, inf: dict | None) -> list:
+    """Pendientes simples: el efecto del predictor cuando el moderador está bajo, en la media y alto."""
+    if not motor.moderaciones:
+        return []
+    c = motor.esp.constructos
+    etiquetas = ("bajo (una desviación típica por debajo de la media)", "en la media", "alto (una desviación típica por encima de la media)")
+    filas, lecturas = [], []
+    for j, (d, x, m, t) in enumerate(motor.moderaciones):
+        for q, etiqueta in enumerate(etiquetas):
+            i = 3 * j + q
+            fila = [f"{c[x]} → {c[d]}", f"{c[m]} {etiqueta}", res["pendientes"][i]]
+            if inf:
+                z = inf["pendientes"]
+                fila += [z["ee"][i], z["t"][i], p_valor(float(z["p"][i])), _ic(z["inf"][i], z["sup"][i])]
+            filas.append(fila)
+        b3, b1 = res["B"][d, t], res["B"][d, x]
+        if inf:
+            k = motor.pares_ruta.index((d, t))
+            if inf["rutas"]["inf"][k] <= 0 <= inf["rutas"]["sup"][k]:
+                lecturas.append(f"No hay evidencia de que {c[m]} cambie el efecto de {c[x]} sobre {c[d]}: el intervalo de la interacción incluye el cero.")
+                continue
+        como = "más fuerte" if b3 * b1 > 0 else "más débil"
+        lecturas.append(f"{c[m]} modera el efecto de {c[x]} sobre {c[d]}: cuanto más alto es {c[m]}, {como} es ese efecto "
+                        f"(cambia {b3:+.3f} por cada desviación típica)." + ("" if inf else " Falta el remuestreo para saber si la diferencia es firme."))
+    cab = ["Efecto", "Nivel del moderador", "Coeficiente"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else [])
+    return [tabla("Moderación (pendientes simples)", cab, filas,
+                  notas=["Cada fila es el efecto del predictor sobre el constructo explicado para un nivel del moderador. Si los tres coeficientes se parecen, el moderador no cambia la relación.",
+                         "Se estima en dos etapas: primero los puntajes de cada constructo y después su producto como un predictor más."] + lecturas)]
 
 
 def _ic(inf: float, sup: float) -> str | None:
     if inf is None or sup is None or math.isnan(inf) or math.isnan(sup):
         return None
-    return f"[{inf:.3f}; {sup:.3f}]"
+    return f"[{inf:.3f}; {sup:.3f}]".replace("-0.000", "0.000")
 
 
 # ---------------------------------------------------------------- procedimiento
@@ -388,7 +519,7 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
         if sueltos:
             return _error("Constructos sin ninguna flecha hacia otro o desde otro: " + ", ".join(sueltos)
                           + ". En PLS-SEM cada constructo debe estar conectado; añada la ruta o quítelo del modelo.")
-    indicadores = esp.indicadores
+    indicadores = esp.indicadores_base
     faltan = [v for v in indicadores if v not in ds.df.columns]
     if faltan:
         return _error(f"Variables observadas que no están en los datos: {', '.join(faltan)}")
@@ -402,10 +533,11 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     if constantes:
         return _error("Variables que no varían (todas las respuestas iguales): " + ", ".join(constantes) + ". Quítelas del modelo.")
     X = df[indicadores].to_numpy(float)
-    R = np.corrcoef(X, rowvar=False)
-    motor = Motor(esp)
     try:
-        res = motor.resolver(R)
+        est = Estimador(esp)
+        motor = est.motor
+        res = est.resolver(X)
+        R = res["R"]
     except ErrorModelo as e:
         return _error(str(e))
     except np.linalg.LinAlgError:
@@ -419,7 +551,7 @@ def ajustar_pls(ds: Dataset, sintaxis: str, replicas: int = 1000, estandarizado:
     inf = None
     utiles = 0
     if replicas:
-        M, utiles = remuestrear(motor, X, replicas)
+        M, utiles = remuestrear(est, X, replicas)
         if utiles >= 30:
             rep = motor.partes(M)
             inf = {k: _inferencia(v, rep[k]) for k, v in motor.partes(motor.vector(res)).items()}
@@ -520,10 +652,10 @@ def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) 
                   if problemas else "Todos los pares cumplen.")]
         bloques.append(tabla("Validez discriminante (HTMT)", cab, filas, notas=notas))
     if motor.K >= 2 and fiab:
-        cab = ["Constructo"] + esp.constructos
+        cab = ["Constructo"] + [_rotulo(c) for c in esp.constructos]
         filas, problemas = [], []
         for a, ca in enumerate(esp.constructos):
-            fila = [ca]
+            fila = [_rotulo(ca)]
             for b, cb in enumerate(esp.constructos):
                 if b > a:
                     fila.append(None)
@@ -546,14 +678,14 @@ def _bloques_medicion(motor: Motor, R: np.ndarray, res: dict, inf: dict | None) 
         for k in multi:
             for j, ind in enumerate(esp.bloques[esp.constructos[k]]):
                 filas.append([ind] + [float(res["cruzadas"][motor.cortes[k].start + j, q]) for q in range(motor.K)])
-        bloques.append(tabla("Cargas cruzadas", ["Indicador"] + esp.constructos, filas,
+        bloques.append(tabla("Cargas cruzadas", ["Indicador"] + [_rotulo(c) for c in esp.constructos], filas,
                              notas=["Cada pregunta debe cargar más en su propio constructo que en los demás."]))
     return bloques
 
 
 def _bloques_estructura(motor: Motor, R: np.ndarray, res: dict, inf: dict | None, n: int) -> list:
     esp = motor.esp
-    nombres = esp.constructos
+    nombres = [_rotulo(c) for c in esp.constructos]
     C, B = res["C"], res["B"]
     bloques = []
     # --- rutas
@@ -566,15 +698,19 @@ def _bloques_estructura(motor: Motor, R: np.ndarray, res: dict, inf: dict | None
         if inf:
             q = inf["rutas"]
             fila += [q["ee"][i], q["t"][i], p_valor(float(q["p"][i])), _ic(q["inf"][i], q["sup"][i])]
-        fila += [f2, _f2(f2) if not math.isnan(f2) else None, vif]
+        fila += [f2, _f2(f2, esp.constructos[x] in esp.interacciones) if not math.isnan(f2) else None, vif]
         filas.append(fila)
         if vif >= 5:
             vif_altos.append(f"{nombres[x]} → {nombres[d]} (VIF {vif:.1f})")
     cab = ["Ruta", "Coeficiente"] + (["Error típ.", "t", "Sig.", "IC 95 %"] if inf else []) + ["f²", "Tamaño del efecto", "VIF"]
-    notas = ["Coeficientes estandarizados: van de −1 a 1 y se comparan entre sí."
+    notas = (["Una interacción (X × M) dice cuánto cambia el efecto de X por cada desviación típica que sube M; el efecto de X que aparece en su propia fila es el que tiene cuando M está en la media. "
+              "Para una interacción el f² se lee con otra vara: 0.005 pequeño, 0.01 mediano, 0.025 grande."]
+             if motor.moderaciones else [])
+    notas = notas + ["Coeficientes estandarizados: van de −1 a 1 y se comparan entre sí."
              + (" Una ruta se sostiene cuando la significación es menor de 0.05 y el intervalo no incluye el cero." if inf else ""),
              "f²: cuánto baja el R cuadrado si se quita esa ruta y se vuelve a estimar el modelo (0.02 pequeño, 0.15 mediano, 0.35 grande). VIF por debajo de 5 (ideal menos de 3): los predictores no se pisan entre sí."]
     bloques.append(tabla("Modelo estructural (coeficientes de ruta)", cab, filas, notas=notas))
+    bloques += _bloque_moderacion(motor, res, inf)
     if vif_altos:
         bloques.append(texto("Predictores con VIF de 5 o más: " + "; ".join(vif_altos) + ". Están tan relacionados entre sí que sus coeficientes no son fiables.", "aviso"))
     # --- R cuadrado

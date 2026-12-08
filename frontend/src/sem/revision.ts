@@ -56,13 +56,17 @@ export const cierraCirculo = (m: ModeloSEM, dependiente: string, predictor: stri
 
 /** Las hipótesis del modelo, una por flecha estructural, en el orden en que se declararon. */
 export function hipotesis(m: ModeloSEM): string[] {
-  return m.regresiones.map(([d, p], i) => `H${i + 1}: ${p} influye en ${d}.`)
+  return m.regresiones.map(([d, p], i) => {
+    if (!p.includes(':')) return `H${i + 1}: ${p} influye en ${d}.`
+    const [x, mod] = p.split(':')
+    return `H${i + 1}: el efecto de ${x} sobre ${d} depende de ${mod} (moderación).`
+  })
 }
 
 /** Cadenas de tres eslabones (a → b → c): cada una es un efecto indirecto, una mediación. */
 export function mediaciones(m: ModeloSEM): [string, string, string][] {
   const out: [string, string, string][] = []
-  for (const [b, a] of m.regresiones) for (const [c, b2] of m.regresiones) if (b2 === b && a !== c) out.push([a, b, c])
+  for (const [b, a] of m.regresiones) for (const [c, b2] of m.regresiones) if (b2 === b && a !== c && !a.includes(':')) out.push([a, b, c])
   return out
 }
 
@@ -75,7 +79,9 @@ export function lecturaDeLaSintaxis(m: ModeloSEM): { linea: string; lectura: str
   }
   for (const d of [...new Set(m.regresiones.map(([dep]) => dep))]) {
     const preds = causasDe(m, d)
-    out.push({ linea: `${d} ~ ${preds.join(' + ')}`, lectura: `«${d}» depende de ${lista(preds)}.` })
+    const simples = preds.filter((x) => !x.includes(':'))
+    const mods = preds.filter((x) => x.includes(':')).map((x) => x.split(':')).map(([x, mod]) => ` El efecto de ${x} cambia según ${mod}.`)
+    out.push({ linea: `${d} ~ ${preds.join(' + ')}`, lectura: `«${d}» depende de ${lista(simples)}.${mods.join('')}` })
   }
   for (const [a, b] of m.covarianzas) out.push({ linea: `${a} ~~ ${b}`, lectura: `«${a}» y «${b}» se mueven juntas sin que una cause a la otra.` })
   return out
@@ -131,7 +137,7 @@ export function revisar(m: ModeloSEM, variables: Variable[], diag: Diagnostico |
   }
 
   // 3. variables que el estimador no puede usar
-  const usadas = m.observadas
+  const usadas = m.observadas.filter((n) => !n.includes(':'))   // una interacción (x:m) se calcula: no es una columna de los datos
   const noNumericas = usadas.filter((n) => porNombre.has(n) && porNombre.get(n)!.tipo !== 'numerica')
   const ausentes = usadas.filter((n) => !porNombre.has(n))
   if (ausentes.length) {

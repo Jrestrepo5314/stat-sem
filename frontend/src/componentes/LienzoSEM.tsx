@@ -11,7 +11,7 @@ import { analizar, compatibles, generar, modeloVacio, nombreLatenteLibre, propon
 import type { BloqueGrafo, Variable } from '../tipos'
 import { api } from '../api'
 import { lecturaDeLaSintaxis, type Diagnostico } from '../sem/revision'
-import AsistenteSEM, { ESTIMADORES, REMUESTREOS } from './AsistenteSEM'
+import AsistenteSEM, { ESTIMADORES, REMUESTREOS, REMUESTREOS_CB } from './AsistenteSEM'
 import { TIPOS_NODO } from './NodosSEM'
 import { TIPOS_ARISTA } from './AristasSEM'
 import { alternarPantallaCompleta, puedePantallaCompleta, usePantallaCompleta } from '../pantallaCompleta'
@@ -51,7 +51,12 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
     return () => { vivo = false }
   }, [datasetId])
   const [estimador, setEstimador] = useState('ML')
-  const [replicas, setReplicas] = useState(1000)
+  // PLS-SEM necesita el remuestreo para dar pruebas; en los demás métodos es un añadido para los efectos indirectos
+  const [replicasPLS, setReplicasPLS] = useState(1000)
+  const [replicasCB, setReplicasCB] = useState(0)
+  const esPLS = estimador === 'PLS'
+  const replicas = esPLS ? replicasPLS : replicasCB
+  const setReplicas = esPLS ? setReplicasPLS : setReplicasCB
   const [estandarizado, setEstandarizado] = useState(true)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -115,6 +120,8 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
 
   const onNodesDelete = useCallback((borrados: Node[]) => {
     const ids = new Set(borrados.map((n) => n.id))
+    // una interacción (x:m) no sobrevive a ninguna de sus dos variables
+    for (const o of modelo.observadas) if (o.includes(':') && o.split(':').some((x) => ids.has(x))) ids.add(o)
     const m = structuredClone(modelo)
     m.latentes = m.latentes.filter((l) => !ids.has(l))
     m.observadas = m.observadas.filter((o) => !ids.has(o))
@@ -165,7 +172,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
 
   const ejecutar = async (sintaxisAEstimar = texto) => {
     setOcupado(true); setError(null)
-    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, ...(estimador === 'PLS' ? { replicas } : {}) }) }
+    try { await onEjecutar({ sintaxis: sintaxisAEstimar, estimador, estandarizado, replicas }) }
     catch (e) { setError((e as Error).message) }
     finally { setOcupado(false) }
   }
@@ -311,6 +318,7 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
                     <tr><td><code>=~</code></td><td>«se mide con»: <code>FU =~ fu1 + fu2 + fu3</code></td></tr>
                     <tr><td><code>~</code></td><td>«es explicado por»: <code>IA ~ UP + FU</code></td></tr>
                     <tr><td><code>~~</code></td><td>«covaría con»: <code>fu1 ~~ fu2</code></td></tr>
+                    <tr><td><code>:</code></td><td>«depende de» (moderación): <code>IA ~ FU + UP + FU:UP</code>. Entre constructos, solo con PLS-SEM</td></tr>
                     <tr><td><code>&lt;~</code></td><td>«se forma con» (constructo formativo, solo con PLS-SEM): <code>FU &lt;~ fu1 + fu2 + fu3</code></td></tr>
                   </tbody>
                 </table>
@@ -327,13 +335,12 @@ export default function LienzoSEM({ datasetId, nCasos, variables, sintaxis, posi
               </select>
               <span className="tenue">{ESTIMADORES.find((e) => e.clave === estimador)?.cuando}</span>
             </label>
-            {estimador === 'PLS' && (
-              <label>Remuestreos (bootstrapping)
-                <select value={replicas} onChange={(e) => setReplicas(Number(e.target.value))}>
-                  {REMUESTREOS.map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
-                </select>
-              </label>
-            )}
+            <label>Remuestreos (bootstrapping)
+              <select value={replicas} onChange={(e) => setReplicas(Number(e.target.value))}>
+                {(esPLS ? REMUESTREOS : REMUESTREOS_CB).map((r) => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}
+              </select>
+              {!esPLS && <span className="tenue">Con remuestreo, los efectos indirectos (mediación) salen con su intervalo de confianza. Tarda más: el modelo se estima muchas veces.</span>}
+            </label>
             <label className="check"><input type="checkbox" checked={estandarizado} onChange={(e) => setEstandarizado(e.target.checked)} /> Coeficientes estandarizados en el diagrama</label>
             {etiquetas && <div className="tenue">El lienzo muestra las estimaciones del último ajuste de este modelo.</div>}
             {error && <div className="error-dialogo">{error}</div>}

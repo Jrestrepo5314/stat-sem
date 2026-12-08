@@ -56,18 +56,18 @@ const elegir = (etiqueta, valor) => page.evaluate((etiqueta, valor) => {
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, valor)
   s.dispatchEvent(new Event('change', { bubbles: true }))
 }, etiqueta, valor)
-const hayRemuestreo = () => page.evaluate(() => [...document.querySelectorAll('.panel-sintaxis label')].some((l) => l.textContent.startsWith('Remuestreos')))
+const remuestreos = () => page.evaluate(() => [...document.querySelectorAll('.panel-sintaxis label')].find((l) => l.textContent.startsWith('Remuestreos'))?.querySelector('select').value)
 const numSalidas = () => page.evaluate(() => document.querySelectorAll('.salida').length)
 
-// --- 1. el ejemplo guiado en el lienzo; sin PLS no se ofrece el remuestreo
+// --- 1. el ejemplo guiado en el lienzo; sin PLS el remuestreo es opcional y empieza apagado
 await page.goto(URL, { waitUntil: 'networkidle0' })
 await clicTexto('.fila-ejemplos button', 'Ver un SEM de ejemplo')
 await page.waitForSelector('.lienzo-sem textarea', { timeout: 20000 })
 await page.waitForFunction(() => document.querySelectorAll('.lienzo .react-flow__node').length === 12, { timeout: 10000 })
-if (await hayRemuestreo()) fallo('con máxima verosimilitud se ofrece el remuestreo de PLS')
+if (await remuestreos() !== '0') fallo('con máxima verosimilitud el remuestreo no empieza apagado')
 await elegir('Estimador', 'PLS')
 await espera(300)
-if (!(await hayRemuestreo())) fallo('al elegir PLS-SEM no aparece el número de remuestreos')
+if (await remuestreos() !== '1000') fallo('al elegir PLS-SEM el remuestreo no queda en 1,000')
 await elegir('Remuestreos', '500')
 await foto('pls1_elegir_pls_y_remuestreos')
 

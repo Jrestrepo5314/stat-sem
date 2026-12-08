@@ -73,6 +73,7 @@ La API expone `GET /api/ejemplos` (lista con el modelo sugerido) y `POST /api/da
 | Regresión | Lineal | resumen del modelo, Durbin-Watson, ANOVA, coeficientes B y Beta, IC 95 % y FIV |
 | SEM | Modelo | estimadores ML, GLS, ULS, DWLS y FIML |
 | SEM | PLS-SEM | mínimos cuadrados parciales (modo A reflectivo y modo B formativo con `<~`), remuestreo (bootstrapping), rho_A, HTMT, f², VIF, efectos indirectos y totales; cotejado contra `seminr` (R) con `backend/scripts/validar_pls_seminr.R` |
+| SEM | Moderación y mediación | interacciones `x:m` (en PLS-SEM, en dos etapas, entre constructos; con covarianzas, entre variables medidas) con pendientes simples; efectos indirectos con remuestreo en los dos métodos; cotejado contra `seminr` y `lavaan` con `backend/scripts/validar_moderacion_seminr.R` |
 
 ## Pruebas
 
